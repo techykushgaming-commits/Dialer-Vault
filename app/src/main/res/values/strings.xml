@@ -1,0 +1,139 @@
+<resources>
+    <string name="app_name">Dialer</string>
+
+    <!-- Dialer Disguise -->
+    <string name="tab_favorites">Favorites</string>
+    <string name="tab_recents">Recents</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_keypad">Keypad</string>
+    <string name="contacts_search_hint">Search contacts</string>
+    <string name="contacts_permission_title">Access your contacts</string>
+    <string name="contacts_permission_body">Allow contact access to view and dial your saved phone contacts right from the dialer.</string>
+    <string name="contacts_permission_allow">Allow Contacts</string>
+    <string name="contacts_permission_settings">Open Settings</string>
+    <string name="contacts_empty_title">No saved contacts</string>
+    <string name="contacts_empty_hint">Contacts saved on this device will appear here.</string>
+    <string name="contacts_no_matches">No matching contacts</string>
+    <string name="contacts_refresh_cd">Refresh contacts</string>
+    <string name="contacts_choose_number">Choose a number</string>
+    <string name="contacts_favorite_hint">Star a contact in your phone app to see them here.</string>
+    <string name="dialer_setup_title">Set your secret PIN</string>
+    <string name="dialer_setup_subtitle">Enter 4 to 8 digits and tap Call to continue</string>
+    <string name="dialer_confirm_title">Confirm your PIN</string>
+    <string name="dialer_confirm_subtitle">Re-enter the same digits and tap Call</string>
+    <string name="dialer_pin_mismatch">PINs did not match. Try again.</string>
+    <string name="dialer_pin_length_error">Enter 4 to 8 digits first.</string>
+    <string name="dialer_pin_saved">Setup complete. Dial your PIN and tap Call to unlock.</string>
+    <string name="dialer_no_recents">No recent calls</string>
+    <string name="dialer_no_recents_hint">Numbers you dial from the keypad will appear here.</string>
+    <string name="dialer_no_favorites">No favorites yet</string>
+    <string name="dialer_no_favorites_hint">Frequent contacts stay private on this device.</string>
+    <string name="dialer_clear_history">Clear</string>
+    <string name="dialer_call_cd">Call</string>
+    <string name="dialer_backspace_cd">Delete digit</string>
+    <string name="dialer_setup_tip">Tip: Dial *#0000# anytime to recover a forgotten PIN.</string>
+    <string name="recovery_title">Recover Access</string>
+    <string name="recovery_answer_label">Security answer</string>
+    <string name="recovery_no_question">No security question is set yet.</string>
+    <string name="recovery_wrong_answer">Incorrect answer. Please try again.</string>
+    <string name="recovery_new_pin_label">New PIN (4–8 digits)</string>
+    <string name="recovery_reset_button">Reset PIN</string>
+    <string name="recovery_success">PIN updated. Dial it to unlock.</string>
+
+    <!-- Vault Navigation -->
+    <string name="nav_vault">Vault</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_trash">Trash</string>
+    <string name="nav_settings">Settings</string>
+    <string name="vault_title">Private Vault</string>
+    <string name="vault_decoy_title">Secondary Vault</string>
+    <string name="vault_lock_cd">Lock vault</string>
+    <string name="vault_import_cd">Hide photos or videos</string>
+    <string name="vault_import_button">Hide Media</string>
+
+    <!-- Media & Albums -->
+    <string name="filter_all">All</string>
+    <string name="filter_photos">Photos</string>
+    <string name="filter_videos">Videos</string>
+    <string name="albums_header">Albums</string>
+    <string name="album_new">New album</string>
+    <string name="album_name_label">Album name</string>
+    <string name="album_create">Create</string>
+    <string name="album_all_media">All Media</string>
+    <string name="album_delete">Delete album</string>
+    <string name="album_delete_hint">Media inside will remain safely in All Media.</string>
+    <string name="vault_empty_title">Your vault is empty</string>
+    <string name="vault_empty_subtitle">Tap + to encrypt and hide photos or videos privately on this device.</string>
+    <string name="importing_media">Encrypting media…</string>
+    <string name="import_success_format">Encrypted and hidden %1$d item(s)</string>
+    <string name="import_failed">Could not import selected media</string>
+    <string name="export_success">Saved a copy to your gallery</string>
+    <string name="export_failed">Could not save to gallery</string>
+    <string name="move_to_album">Move to album</string>
+    <string name="unfiled">Unfiled</string>
+
+    <!-- Viewer -->
+    <string name="viewer_save_gallery">Save copy to gallery</string>
+    <string name="viewer_share">Share</string>
+    <string name="viewer_move">Move</string>
+    <string name="viewer_info">Details</string>
+    <string name="viewer_trash">Move to trash</string>
+    <string name="viewer_delete_permanently">Delete forever</string>
+    <string name="viewer_restore">Restore</string>
+    <string name="viewer_play_cd">Play video</string>
+    <string name="viewer_pause_cd">Pause video</string>
+    <string name="viewer_back_cd">Back</string>
+
+    <!-- Notes -->
+    <string name="notes_title">Private Notes</string>
+    <string name="notes_empty_title">No private notes yet</string>
+    <string name="notes_empty_subtitle">Keep passwords, checklists, or private thoughts locked behind your dialer.</string>
+    <string name="notes_new_cd">New note</string>
+    <string name="note_title_hint">Title</string>
+    <string name="note_content_hint">Write privately…</string>
+    <string name="note_save">Save</string>
+    <string name="note_delete">Delete</string>
+    <string name="note_pin">Pin note</string>
+    <string name="note_unpin">Unpin note</string>
+
+    <!-- Trash -->
+    <string name="trash_title">Trash</string>
+    <string name="trash_empty_title">Trash is empty</string>
+    <string name="trash_empty_subtitle">Deleted photos and videos appear here before permanent removal.</string>
+    <string name="trash_empty_action">Empty trash</string>
+    <string name="trash_restore_all">Restore all</string>
+    <string name="trash_confirm_empty_title">Empty trash permanently?</string>
+    <string name="trash_confirm_empty_body">All encrypted files in Trash will be permanently wiped from this device.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Security Settings</string>
+    <string name="settings_section_access">Access Control</string>
+    <string name="settings_change_pin">Change vault PIN</string>
+    <string name="settings_change_pin_desc">Update the secret code dialed to unlock</string>
+    <string name="settings_decoy_pin">Decoy vault PIN</string>
+    <string name="settings_decoy_pin_desc">Open a separate empty vault if someone watches</string>
+    <string name="settings_decoy_enabled">Configured (tap to change or clear)</string>
+    <string name="settings_security_question">Recovery question</string>
+    <string name="settings_security_question_desc">Recover access by dialing *#0000#</string>
+    <string name="settings_section_privacy">Privacy &amp; Behavior</string>
+    <string name="settings_block_screenshots">Block screenshots &amp; previews</string>
+    <string name="settings_block_screenshots_desc">Prevent screen capture while vault is unlocked</string>
+    <string name="settings_auto_lock">Auto-lock in background</string>
+    <string name="settings_auto_lock_desc">Immediately return to the dialer when switching apps</string>
+    <string name="settings_haptics">Dialer key vibration</string>
+    <string name="settings_haptics_desc">Subtle tactile click on keypad presses</string>
+    <string name="settings_section_storage">On-Device Storage</string>
+    <string name="settings_storage_note">All hidden files are encrypted with AES-256-GCM using a key stored in Android Keystore. Nothing is uploaded to the cloud.</string>
+    <string name="settings_lock_now">Lock vault &amp; return to dialer</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="action_select">Select</string>
+    <string name="action_done">Done</string>
+    <string name="privacy_gallery_notice">Original files in your main gallery are not auto-deleted. You can remove them from your Photos app after hiding.</string>
+</resources>

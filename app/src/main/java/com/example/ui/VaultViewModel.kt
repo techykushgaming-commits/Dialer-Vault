@@ -1,0 +1,661 @@
+package com.example.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.DeviceContact
+import com.example.data.DeviceContactsLoader
+import com.example.data.VaultRepository
+import com.example.data.db.DialHistoryEntity
+import com.example.data.db.VaultAlbumEntity
+import com.example.data.db.VaultMediaEntity
+import com.example.data.db.VaultNoteEntity
+import com.example.security.VaultPreferences
+import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class DialerTab {
+  FAVORITES,
+  RECENTS,
+  CONTACTS,
+  KEYPAD,
+}
+
+enum class VaultTab {
+  VAULT,
+  NOTES,
+  TRASH,
+  SETTINGS,
+}
+
+enum class MediaFilter {
+  ALL,
+  PHOTOS,
+  VIDEOS,
+}
+
+enum class SetupStage {
+  NONE,
+  CREATE_PIN,
+  CONFIRM_PIN,
+}
+
+sealed interface AppScreen {
+  data object Dialer : AppScreen
+
+  data class Vault(val scope: String) : AppScreen
+}
+
+sealed interface DialCallResult {
+  data object HandledInternally : DialCallResult
+
+  data class PlaceExternalCall(val number: String) : DialCallResult
+}
+
+data class VaultUiState(
+  val screen: AppScreen = AppScreen.Dialer,
+  val dialerTab: DialerTab = DialerTab.KEYPAD,
+  val dialInput: String = "",
+  val setupStage: SetupStage = SetupStage.NONE,
+  val pendingSetupPin: String = "",
+  val dialerFeedback: String? = null,
+  val showRecoveryDialog: Boolean = false,
+  val showPostSetupRecoveryPrompt: Boolean = false,
+  val vaultTab: VaultTab = VaultTab.VAULT,
+  val mediaFilter: MediaFilter = MediaFilter.ALL,
+  val selectedAlbumId: Long? = null,
+  val isGridView: Boolean = true,
+  val selectedMediaIds: Set<Long> = emptySet(),
+  val activeViewerMediaId: Long? = null,
+  val activeViewerFromTrash: Boolean = false,
+  val isImporting: Boolean = false,
+  val editingNote: VaultNoteEntity? = null,
+  val isCreatingNote: Boolean = false,
+  val blockScreenshots: Boolean = true,
+  val autoLockOnBackground: Boolean = true,
+  val hapticsEnabled: Boolean = true,
+  val hasDecoyPin: Boolean = false,
+  val securityQuestion: String? = null,
+) {
+  val currentScope: String
+    get() = (screen as? AppScreen.Vault)?.scope ?: SCOPE_MAIN
+
+  val isDecoy: Boolean
+    get() = currentScope == SCOPE_DECOY
+
+  companion object {
+    const val SCOPE_MAIN = "main"
+    const val SCOPE_DECOY = "decoy"
+    const val RECOVERY_CODE = "*#0000#"
+  }
+}
+
+sealed interface UiEvent {
+  data class Message(val text: String) : UiEvent
+
+  data class ShareUri(val uri: Uri, val mimeType: String) : UiEvent
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VaultViewModel(application: Application) : AndroidViewModel(application) {
+  private val prefs = VaultPreferences(application)
+  val repository = VaultRepository(application)
+
+  private val scopeFlow = MutableStateFlow(VaultUiState.SCOPE_MAIN)
+
+  private val _uiState =
+    MutableStateFlow(
+      VaultUiState(
+        setupStage = if (prefs.hasMainPin()) SetupStage.NONE else SetupStage.CREATE_PIN,
+        blockScreenshots = prefs.blockScreenshots,
+        autoLockOnBackground = prefs.autoLockOnBackground,
+        hapticsEnabled = prefs.hapticsEnabled,
+        hasDecoyPin = prefs.hasDecoyPin(),
+        securityQuestion = prefs.getSecurityQuestion(),
+      )
+    )
+  val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
+
+  private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
+  val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+  val albums: StateFlow<List<VaultAlbumEntity>> =
+    scopeFlow
+      .flatMapLatest { repository.observeAlbums(it) }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val activeMedia: StateFlow<List<VaultMediaEntity>> =
+    scopeFlow
+      .flatMapLatest { repository.observeActiveMedia(it) }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val trashedMedia: StateFlow<List<VaultMediaEntity>> =
+    scopeFlow
+      .flatMapLatest { repository.observeTrashedMedia(it) }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val notes: StateFlow<List<VaultNoteEntity>> =
+    scopeFlow
+      .flatMapLatest { repository.observeNotes(it) }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val dialHistory: StateFlow<List<DialHistoryEntity>> =
+    repository
+      .observeDialHistory()
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  private val _contacts = MutableStateFlow<List<DeviceContact>>(emptyList())
+  val contacts: StateFlow<List<DeviceContact>> = _contacts.asStateFlow()
+
+  private val _isLoadingContacts = MutableStateFlow(false)
+  val isLoadingContacts: StateFlow<Boolean> = _isLoadingContacts.asStateFlow()
+
+  fun refreshContacts() {
+    viewModelScope.launch {
+      _isLoadingContacts.value = true
+      _contacts.value = DeviceContactsLoader.loadContacts(getApplication())
+      _isLoadingContacts.value = false
+    }
+  }
+
+  fun recordExternalCall(number: String) {
+    viewModelScope.launch { repository.recordDialedNumber(number) }
+  }
+
+  // Prevents auto-lock during external system Photo Picker or Share sheet interactions
+  private var suppressNextBackgroundLock = false
+
+  init {
+    repository.clearSensitiveCaches()
+  }
+
+  fun markExternalActivityLaunch() {
+    suppressNextBackgroundLock = true
+  }
+
+  fun onAppBackgrounded() {
+    repository.clearStreamCache()
+    if (suppressNextBackgroundLock) {
+      suppressNextBackgroundLock = false
+      return
+    }
+    if (_uiState.value.autoLockOnBackground && _uiState.value.screen is AppScreen.Vault) {
+      lockVault()
+    }
+  }
+
+  fun selectDialerTab(tab: DialerTab) {
+    _uiState.update { it.copy(dialerTab = tab, dialerFeedback = null) }
+  }
+
+  fun appendDigit(digit: String) {
+    _uiState.update { state ->
+      if (state.dialInput.length >= 20) state
+      else state.copy(dialInput = state.dialInput + digit, dialerFeedback = null)
+    }
+  }
+
+  fun setDialInput(number: String) {
+    _uiState.update {
+      it.copy(dialInput = number, dialerTab = DialerTab.KEYPAD, dialerFeedback = null)
+    }
+  }
+
+  fun backspaceDigit() {
+    _uiState.update { state ->
+      if (state.dialInput.isEmpty()) state
+      else state.copy(dialInput = state.dialInput.dropLast(1), dialerFeedback = null)
+    }
+  }
+
+  fun clearDialInput() {
+    _uiState.update { it.copy(dialInput = "", dialerFeedback = null) }
+  }
+
+  fun onCallPressed(): DialCallResult {
+    val state = _uiState.value
+    val input = state.dialInput.trim()
+
+    when (state.setupStage) {
+      SetupStage.CREATE_PIN -> {
+        if (!isValidPin(input)) {
+          _uiState.update { it.copy(dialerFeedback = "Enter 4 to 8 digits first.") }
+          return DialCallResult.HandledInternally
+        }
+        _uiState.update {
+          it.copy(
+            setupStage = SetupStage.CONFIRM_PIN,
+            pendingSetupPin = input,
+            dialInput = "",
+            dialerFeedback = null,
+          )
+        }
+        return DialCallResult.HandledInternally
+      }
+      SetupStage.CONFIRM_PIN -> {
+        if (input != state.pendingSetupPin) {
+          _uiState.update {
+            it.copy(
+              setupStage = SetupStage.CREATE_PIN,
+              pendingSetupPin = "",
+              dialInput = "",
+              dialerFeedback = "PINs did not match. Try again.",
+            )
+          }
+          return DialCallResult.HandledInternally
+        }
+        prefs.setMainPin(input)
+        scopeFlow.value = VaultUiState.SCOPE_MAIN
+        _uiState.update {
+          it.copy(
+            setupStage = SetupStage.NONE,
+            pendingSetupPin = "",
+            dialInput = "",
+            dialerFeedback = null,
+            screen = AppScreen.Vault(VaultUiState.SCOPE_MAIN),
+            vaultTab = VaultTab.VAULT,
+            showPostSetupRecoveryPrompt = true,
+          )
+        }
+        return DialCallResult.HandledInternally
+      }
+      SetupStage.NONE -> Unit
+    }
+
+    if (input.isEmpty()) return DialCallResult.HandledInternally
+
+    if (input == VaultUiState.RECOVERY_CODE) {
+      _uiState.update { it.copy(dialInput = "", showRecoveryDialog = true) }
+      return DialCallResult.HandledInternally
+    }
+
+    if (prefs.verifyMainPin(input)) {
+      unlockVault(VaultUiState.SCOPE_MAIN)
+      return DialCallResult.HandledInternally
+    }
+
+    if (prefs.hasDecoyPin() && prefs.verifyDecoyPin(input)) {
+      unlockVault(VaultUiState.SCOPE_DECOY)
+      return DialCallResult.HandledInternally
+    }
+
+    // Disguised behavior: record locally & launch system dialer
+    viewModelScope.launch { repository.recordDialedNumber(input) }
+    _uiState.update { it.copy(dialInput = "") }
+    return DialCallResult.PlaceExternalCall(input)
+  }
+
+  private fun unlockVault(scope: String) {
+    scopeFlow.value = scope
+    _uiState.update {
+      it.copy(
+        screen = AppScreen.Vault(scope),
+        dialInput = "",
+        dialerFeedback = null,
+        vaultTab = VaultTab.VAULT,
+        selectedAlbumId = null,
+        selectedMediaIds = emptySet(),
+        activeViewerMediaId = null,
+        editingNote = null,
+        isCreatingNote = false,
+      )
+    }
+  }
+
+  fun lockVault() {
+    repository.clearSensitiveCaches()
+    _uiState.update {
+      it.copy(
+        screen = AppScreen.Dialer,
+        dialerTab = DialerTab.KEYPAD,
+        dialInput = "",
+        dialerFeedback = null,
+        selectedMediaIds = emptySet(),
+        activeViewerMediaId = null,
+        activeViewerFromTrash = false,
+        editingNote = null,
+        isCreatingNote = false,
+        showPostSetupRecoveryPrompt = false,
+      )
+    }
+  }
+
+  fun dismissRecoveryDialog() {
+    _uiState.update { it.copy(showRecoveryDialog = false) }
+  }
+
+  fun dismissPostSetupRecoveryPrompt() {
+    _uiState.update { it.copy(showPostSetupRecoveryPrompt = false) }
+  }
+
+  fun verifyAndResetPin(answer: String, newPin: String): String? {
+    if (!prefs.hasSecurityQuestion()) return "No security question is configured."
+    if (!prefs.verifySecurityAnswer(answer)) return "Incorrect answer. Please try again."
+    if (!isValidPin(newPin)) return "New PIN must be 4 to 8 digits."
+    if (prefs.hasDecoyPin() && prefs.verifyDecoyPin(newPin)) {
+      return "PIN cannot match your decoy PIN."
+    }
+    prefs.setMainPin(newPin)
+    _uiState.update { it.copy(showRecoveryDialog = false, dialInput = "") }
+    emitMessage("PIN updated. Dial it and tap Call to unlock.")
+    return null
+  }
+
+  fun clearDialHistory() {
+    viewModelScope.launch { repository.clearDialHistory() }
+  }
+
+  fun selectVaultTab(tab: VaultTab) {
+    _uiState.update {
+      it.copy(
+        vaultTab = tab,
+        selectedMediaIds = emptySet(),
+        activeViewerMediaId = null,
+        editingNote = null,
+        isCreatingNote = false,
+      )
+    }
+  }
+
+  fun selectMediaFilter(filter: MediaFilter) {
+    _uiState.update { it.copy(mediaFilter = filter, selectedMediaIds = emptySet()) }
+  }
+
+  fun selectAlbum(albumId: Long?) {
+    _uiState.update { it.copy(selectedAlbumId = albumId, selectedMediaIds = emptySet()) }
+  }
+
+  fun toggleGridView() {
+    _uiState.update { it.copy(isGridView = !it.isGridView) }
+  }
+
+  fun toggleMediaSelection(id: Long) {
+    _uiState.update { state ->
+      val updated = state.selectedMediaIds.toMutableSet()
+      if (!updated.add(id)) updated.remove(id)
+      state.copy(selectedMediaIds = updated)
+    }
+  }
+
+  fun clearSelection() {
+    _uiState.update { it.copy(selectedMediaIds = emptySet()) }
+  }
+
+  fun openMediaViewer(mediaId: Long, fromTrash: Boolean = false) {
+    _uiState.update {
+      it.copy(
+        activeViewerMediaId = mediaId,
+        activeViewerFromTrash = fromTrash,
+        selectedMediaIds = emptySet(),
+      )
+    }
+  }
+
+  fun closeMediaViewer() {
+    repository.clearStreamCache()
+    _uiState.update { it.copy(activeViewerMediaId = null, activeViewerFromTrash = false) }
+  }
+
+  fun importMedia(uris: List<Uri>) {
+    if (uris.isEmpty()) return
+    val state = _uiState.value
+    viewModelScope.launch {
+      _uiState.update { it.copy(isImporting = true) }
+      val count =
+        repository.importMediaUris(
+          uris = uris,
+          scope = state.currentScope,
+          targetAlbumId = state.selectedAlbumId,
+        )
+      _uiState.update { it.copy(isImporting = false) }
+      if (count > 0) {
+        emitMessage("Encrypted and hidden $count item(s)")
+      } else {
+        emitMessage("Could not import selected media")
+      }
+    }
+  }
+
+  fun createAlbum(name: String) {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    val scope = _uiState.value.currentScope
+    val nextAccent = (albums.value.size) % 6
+    viewModelScope.launch {
+      repository.createAlbum(trimmed, scope, nextAccent)
+      emitMessage("Album \"$trimmed\" created")
+    }
+  }
+
+  fun deleteAlbum(albumId: Long) {
+    viewModelScope.launch {
+      repository.deleteAlbum(albumId)
+      _uiState.update { state ->
+        if (state.selectedAlbumId == albumId) state.copy(selectedAlbumId = null) else state
+      }
+      emitMessage("Album removed")
+    }
+  }
+
+  fun moveSelectedToAlbum(ids: List<Long>, albumId: Long?) {
+    if (ids.isEmpty()) return
+    viewModelScope.launch {
+      repository.moveMediaToAlbum(ids, albumId)
+      _uiState.update { it.copy(selectedMediaIds = emptySet()) }
+      emitMessage("Moved ${ids.size} item(s)")
+    }
+  }
+
+  fun trashMedia(ids: List<Long>) {
+    if (ids.isEmpty()) return
+    viewModelScope.launch {
+      repository.trashMedia(ids)
+      _uiState.update { state ->
+        val closeViewer = state.activeViewerMediaId in ids
+        state.copy(
+          selectedMediaIds = emptySet(),
+          activeViewerMediaId = if (closeViewer) null else state.activeViewerMediaId,
+        )
+      }
+      emitMessage("Moved ${ids.size} item(s) to Trash")
+    }
+  }
+
+  fun restoreMedia(ids: List<Long>) {
+    if (ids.isEmpty()) return
+    viewModelScope.launch {
+      repository.restoreMedia(ids)
+      _uiState.update { state ->
+        val closeViewer = state.activeViewerMediaId in ids
+        state.copy(
+          selectedMediaIds = emptySet(),
+          activeViewerMediaId = if (closeViewer) null else state.activeViewerMediaId,
+        )
+      }
+      emitMessage("Restored ${ids.size} item(s)")
+    }
+  }
+
+  fun restoreAllTrashed() {
+    val scope = _uiState.value.currentScope
+    viewModelScope.launch {
+      repository.restoreAllTrashed(scope)
+      emitMessage("All items restored to Vault")
+    }
+  }
+
+  fun permanentlyDelete(items: List<VaultMediaEntity>) {
+    if (items.isEmpty()) return
+    val deletedIds = items.map { it.id }.toSet()
+    viewModelScope.launch {
+      repository.permanentlyDeleteMedia(items)
+      _uiState.update { state ->
+        state.copy(
+          selectedMediaIds = emptySet(),
+          activeViewerMediaId =
+            if (state.activeViewerMediaId in deletedIds) null else state.activeViewerMediaId,
+        )
+      }
+      emitMessage("Permanently deleted ${items.size} item(s)")
+    }
+  }
+
+  fun emptyTrash() {
+    val scope = _uiState.value.currentScope
+    viewModelScope.launch {
+      repository.emptyTrash(scope)
+      _uiState.update { it.copy(activeViewerMediaId = null, selectedMediaIds = emptySet()) }
+      emitMessage("Trash emptied")
+    }
+  }
+
+  fun exportToGallery(item: VaultMediaEntity) {
+    viewModelScope.launch {
+      val ok = repository.exportCopyToGallery(item)
+      emitMessage(if (ok) "Saved a copy to your gallery" else "Could not save to gallery")
+    }
+  }
+
+  fun shareMedia(item: VaultMediaEntity) {
+    viewModelScope.launch {
+      val uri = repository.createShareUri(item)
+      if (uri != null) {
+        markExternalActivityLaunch()
+        _events.tryEmit(UiEvent.ShareUri(uri, item.mimeType))
+      } else {
+        emitMessage("Could not prepare file for sharing")
+      }
+    }
+  }
+
+  suspend fun loadThumbnail(item: VaultMediaEntity): Bitmap? = repository.loadThumbnail(item)
+
+  suspend fun loadFullImage(item: VaultMediaEntity): Bitmap? = repository.loadFullImage(item)
+
+  suspend fun decryptVideoForPlayback(item: VaultMediaEntity): File? =
+    repository.decryptVideoToTempFile(item)
+
+  // Notes
+  fun startNewNote() {
+    _uiState.update { it.copy(isCreatingNote = true, editingNote = null) }
+  }
+
+  fun openNoteEditor(note: VaultNoteEntity) {
+    _uiState.update { it.copy(editingNote = note, isCreatingNote = false) }
+  }
+
+  fun closeNoteEditor() {
+    _uiState.update { it.copy(editingNote = null, isCreatingNote = false) }
+  }
+
+  fun saveNote(existingId: Long?, title: String, content: String, isPinned: Boolean) {
+    if (title.isBlank() && content.isBlank()) {
+      closeNoteEditor()
+      return
+    }
+    val scope = _uiState.value.currentScope
+    viewModelScope.launch {
+      repository.saveNote(scope, existingId, title, content, isPinned)
+      _uiState.update { it.copy(editingNote = null, isCreatingNote = false) }
+      emitMessage("Note saved")
+    }
+  }
+
+  fun togglePinNote(note: VaultNoteEntity) {
+    viewModelScope.launch {
+      repository.saveNote(
+        note.vaultScope,
+        note.id,
+        note.title,
+        note.content,
+        !note.isPinned,
+      )
+    }
+  }
+
+  fun deleteNote(id: Long) {
+    viewModelScope.launch {
+      repository.deleteNote(id)
+      _uiState.update { it.copy(editingNote = null, isCreatingNote = false) }
+      emitMessage("Note deleted")
+    }
+  }
+
+  // Settings
+  fun changeMainPin(currentPin: String, newPin: String): String? {
+    if (!prefs.verifyMainPin(currentPin)) return "Current PIN is incorrect."
+    if (!isValidPin(newPin)) return "New PIN must be 4 to 8 digits."
+    if (prefs.hasDecoyPin() && prefs.verifyDecoyPin(newPin)) {
+      return "Main PIN cannot match your decoy PIN."
+    }
+    prefs.setMainPin(newPin)
+    emitMessage("Vault PIN updated")
+    return null
+  }
+
+  fun setDecoyPin(decoyPin: String): String? {
+    if (!isValidPin(decoyPin)) return "Decoy PIN must be 4 to 8 digits."
+    if (prefs.verifyMainPin(decoyPin)) return "Decoy PIN must differ from your main PIN."
+    prefs.setDecoyPin(decoyPin)
+    _uiState.update { it.copy(hasDecoyPin = true) }
+    emitMessage("Decoy PIN saved")
+    return null
+  }
+
+  fun clearDecoyPin() {
+    prefs.clearDecoyPin()
+    _uiState.update { it.copy(hasDecoyPin = false) }
+    emitMessage("Decoy PIN removed")
+  }
+
+  fun setSecurityQuestion(question: String, answer: String): String? {
+    if (question.trim().length < 4) return "Enter a clear recovery question."
+    if (answer.trim().length < 2) return "Enter a recovery answer."
+    prefs.setSecurityQuestionAndAnswer(question, answer)
+    _uiState.update {
+      it.copy(securityQuestion = question.trim(), showPostSetupRecoveryPrompt = false)
+    }
+    emitMessage("Recovery question saved")
+    return null
+  }
+
+  fun setBlockScreenshots(enabled: Boolean) {
+    prefs.blockScreenshots = enabled
+    _uiState.update { it.copy(blockScreenshots = enabled) }
+  }
+
+  fun setAutoLockOnBackground(enabled: Boolean) {
+    prefs.autoLockOnBackground = enabled
+    _uiState.update { it.copy(autoLockOnBackground = enabled) }
+  }
+
+  fun setHapticsEnabled(enabled: Boolean) {
+    prefs.hapticsEnabled = enabled
+    _uiState.update { it.copy(hapticsEnabled = enabled) }
+  }
+
+  private fun isValidPin(input: String): Boolean =
+    input.length in 4..8 && input.all { it.isDigit() }
+
+  private fun emitMessage(text: String) {
+    _events.tryEmit(UiEvent.Message(text))
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    repository.clearSensitiveCaches()
+  }
+}

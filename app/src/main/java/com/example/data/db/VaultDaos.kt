@@ -1,0 +1,87 @@
+package com.example.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface VaultAlbumDao {
+  @Query("SELECT * FROM vault_albums WHERE vaultScope = :scope ORDER BY createdAt DESC")
+  fun observeAlbums(scope: String): Flow<List<VaultAlbumEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAlbum(album: VaultAlbumEntity): Long
+
+  @Query("DELETE FROM vault_albums WHERE id = :id")
+  suspend fun deleteAlbumById(id: Long)
+}
+
+@Dao
+interface VaultMediaDao {
+  @Query(
+    "SELECT * FROM vault_media WHERE vaultScope = :scope AND isTrashed = 0 ORDER BY createdAt DESC"
+  )
+  fun observeActiveMedia(scope: String): Flow<List<VaultMediaEntity>>
+
+  @Query(
+    "SELECT * FROM vault_media WHERE vaultScope = :scope AND isTrashed = 1 ORDER BY trashedAt DESC"
+  )
+  fun observeTrashedMedia(scope: String): Flow<List<VaultMediaEntity>>
+
+  @Query("SELECT * FROM vault_media WHERE id = :id LIMIT 1")
+  suspend fun getMediaById(id: Long): VaultMediaEntity?
+
+  @Query("SELECT * FROM vault_media WHERE vaultScope = :scope AND isTrashed = 1")
+  suspend fun getTrashedMediaSnapshot(scope: String): List<VaultMediaEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMedia(item: VaultMediaEntity): Long
+
+  @Query("UPDATE vault_media SET albumId = :albumId WHERE id IN (:ids)")
+  suspend fun moveToAlbum(ids: List<Long>, albumId: Long?)
+
+  @Query("UPDATE vault_media SET albumId = NULL WHERE albumId = :albumId")
+  suspend fun clearAlbumReference(albumId: Long)
+
+  @Query("UPDATE vault_media SET isTrashed = 1, trashedAt = :now WHERE id IN (:ids)")
+  suspend fun trashByIds(ids: List<Long>, now: Long)
+
+  @Query("UPDATE vault_media SET isTrashed = 0, trashedAt = NULL WHERE id IN (:ids)")
+  suspend fun restoreByIds(ids: List<Long>)
+
+  @Query("UPDATE vault_media SET isTrashed = 0, trashedAt = NULL WHERE vaultScope = :scope")
+  suspend fun restoreAllInScope(scope: String)
+
+  @Query("DELETE FROM vault_media WHERE id IN (:ids)")
+  suspend fun deleteByIds(ids: List<Long>)
+}
+
+@Dao
+interface VaultNoteDao {
+  @Query(
+    "SELECT * FROM vault_notes WHERE vaultScope = :scope ORDER BY isPinned DESC, updatedAt DESC"
+  )
+  fun observeNotes(scope: String): Flow<List<VaultNoteEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertNote(note: VaultNoteEntity): Long
+
+  @Update suspend fun updateNote(note: VaultNoteEntity)
+
+  @Query("DELETE FROM vault_notes WHERE id = :id")
+  suspend fun deleteNoteById(id: Long)
+}
+
+@Dao
+interface DialHistoryDao {
+  @Query("SELECT * FROM dial_history ORDER BY dialedAt DESC LIMIT 50")
+  fun observeHistory(): Flow<List<DialHistoryEntity>>
+
+  @Insert suspend fun insertEntry(entry: DialHistoryEntity)
+
+  @Query("DELETE FROM dial_history")
+  suspend fun clearAll()
+}

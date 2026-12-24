@@ -1,0 +1,6 @@
+{
+  "name": "Dialer",
+  "description": "A discreet phone dialer with an encrypted private vault for photos, videos, and notes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
