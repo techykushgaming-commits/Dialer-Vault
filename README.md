@@ -19,17 +19,21 @@ This repository includes `.github/workflows/android-ci.yml`:
 
 - Runs automatically on pushes and pull requests to `main` / `master`, version tags (`v*`), and manual runs (**Actions → Android CI → Run workflow**).
 - Runs unit tests (`:app:testDebugUnitTest`), builds the debug APK (`:app:assembleDebug`), and uploads both the APK and test report as downloadable workflow artifacts.
+- Pushing a version tag (for example, `v1.0.1`) also publishes an APK on the matching GitHub Release. The APK is the Android installer. With signing secrets configured, the workflow publishes a signed release APK and AAB; without them, it clearly labels the APK as a test build signed with a temporary key.
 - Automatically prepares `debug.keystore` from `debug.keystore.base64` (or generates a fallback debug keystore).
 
-### Optional Signed Release Builds
+### Production Release Signing
 
-To produce signed release APKs and Play Store AAB bundles on `v*` tags or manual runs, add these repository secrets under **Settings → Secrets and variables → Actions**:
+To produce release APKs that can update previous installs and Play Store AAB bundles on `v*` tags or manual runs, add these repository secrets under **Settings → Secrets and variables → Actions**:
 
 | Secret | Description |
 | --- | --- |
 | `KEYSTORE_BASE64` | Base64-encoded upload keystore (`.jks`) containing key alias `upload` |
 | `STORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password |
+| `KEY_ALIAS` | Optional keystore alias; defaults to `upload` |
+
+The signing keystore must be kept and reused for future releases so users can install updates over existing installs. Without these secrets, the workflow publishes a test APK signed with a temporary key; it cannot update APKs signed with a different key and must not be used for Play Store distribution.
 
 Encode a keystore on macOS/Linux:
 
