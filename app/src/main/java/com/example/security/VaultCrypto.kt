@@ -158,6 +158,37 @@ object VaultCrypto {
     }
   }
 
+  /** Encrypts short metadata text using the hardware-backed Android Keystore master key. */
+  fun encryptTextWithMasterKey(plaintext: String): String {
+    val cipher = Cipher.getInstance(GCM_TRANSFORMATION)
+    cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+    val iv = cipher.iv
+    val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+    val blob = ByteArray(iv.size + ciphertext.size)
+    System.arraycopy(iv, 0, blob, 0, iv.size)
+    System.arraycopy(ciphertext, 0, blob, iv.size, ciphertext.size)
+    return Base64.encodeToString(blob, Base64.NO_WRAP)
+  }
+
+  /** Decrypts metadata text encrypted by [encryptTextWithMasterKey]. */
+  fun decryptTextWithMasterKey(encoded: String): String? {
+    return try {
+      val blob = Base64.decode(encoded, Base64.NO_WRAP)
+      if (blob.size <= LEGACY_GCM_IV_LENGTH) return null
+      val iv = blob.copyOfRange(0, LEGACY_GCM_IV_LENGTH)
+      val ciphertext = blob.copyOfRange(LEGACY_GCM_IV_LENGTH, blob.size)
+      val cipher = Cipher.getInstance(GCM_TRANSFORMATION)
+      cipher.init(
+        Cipher.DECRYPT_MODE,
+        getOrCreateMasterKey(),
+        GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv),
+      )
+      String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   fun isVlt2File(file: File): Boolean {
     if (!file.exists() || file.length() < VLT2_HEADER_SIZE) return false
     return try {

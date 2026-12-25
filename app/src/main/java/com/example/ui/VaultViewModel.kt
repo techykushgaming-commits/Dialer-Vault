@@ -17,6 +17,7 @@ import com.example.data.db.VaultSuperCategoryEntity
 import com.example.DialerSecretCodeReceiver
 import com.example.security.AppLockMode
 import com.example.security.AppThemeMode
+import com.example.security.DecoyPinEntry
 import com.example.security.DialerTriggerMode
 import com.example.security.VaultCrypto
 import com.example.security.VaultPreferences
@@ -43,6 +44,7 @@ enum class DialerTab {
 
 enum class VaultTab {
   VAULT,
+  BROWSER,
   NOTES,
   TRASH,
   SETTINGS,
@@ -85,6 +87,7 @@ data class VaultUiState(
   val mediaFilter: MediaFilter = MediaFilter.ALL,
   val selectedSuperCategoryId: Long? = null,
   val openedCategoryId: Long? = null,
+  val albumCovers: Map<Long, String> = emptyMap(),
   val isGridView: Boolean = true,
   val selectedMediaIds: Set<Long> = emptySet(),
   val activeViewerMediaId: Long? = null,
@@ -105,13 +108,14 @@ data class VaultUiState(
   val appLockEnabled: Boolean = false,
   val lockedAppPackages: Set<String> = emptySet(),
   val hasDecoyPin: Boolean = false,
+  val decoyPins: List<DecoyPinEntry> = emptyList(),
   val securityQuestion: String? = null,
 ) {
   val currentScope: String
     get() = (screen as? AppScreen.Vault)?.scope ?: SCOPE_MAIN
 
   val isDecoy: Boolean
-    get() = currentScope == SCOPE_DECOY
+    get() = currentScope != SCOPE_MAIN
 
   companion object {
     const val SCOPE_MAIN = "main"
@@ -133,6 +137,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   val repository = VaultRepository(application)
 
   private val scopeFlow = MutableStateFlow(VaultUiState.SCOPE_MAIN)
+  private val initialDecoyPins = prefs.getDecoyPins()
 
   private val _uiState =
     MutableStateFlow(
@@ -150,7 +155,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         appLockMode = prefs.appLockMode,
         appLockEnabled = prefs.appLockEnabled,
         lockedAppPackages = prefs.lockedAppPackages,
-        hasDecoyPin = prefs.hasDecoyPin(),
+        hasDecoyPin = initialDecoyPins.isNotEmpty(),
+        decoyPins = initialDecoyPins,
+        albumCovers = prefs.getAlbumCovers(),
         securityQuestion = prefs.getSecurityQuestion(),
       )
     )
@@ -221,6 +228,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   fun onAppResumed() {
     suppressNextBackgroundLock = false
+    val latestCovers = prefs.getAlbumCovers()
+    if (latestCovers != _uiState.value.albumCovers) {
+      _uiState.update { it.copy(albumCovers = latestCovers) }
+    }
   }
 
   /**
@@ -329,8 +340,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
       return DialCallResult.HandledInternally
     }
 
-    if (prefs.hasDecoyPin() && prefs.verifyDecoyPin(input)) {
-      unlockVault(VaultUiState.SCOPE_DECOY)
+    val decoyScope = prefs.findMatchingDecoyScope(input)
+    if (decoyScope != null) {
+      unlockVault(decoyScope)
       return DialCallResult.HandledInternally
     }
 
@@ -361,6 +373,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         activeViewerMediaId = null,
         editingNote = null,
         isCreatingNote = false,
+        albumCovers = prefs.getAlbumCovers(),
       )
     }
   }
@@ -558,11 +571,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setAlbumCover(albumId: Long, coverKey: String?) {
+    prefs.setAlbumCover(albumId, coverKey)
+    _uiState.update { it.copy(albumCovers = prefs.getAlbumCovers()) }
+  }
+
   fun deleteAlbum(albumId: Long) {
     viewModelScope.launch {
       repository.deleteAlbum(albumId)
+      prefs.setAlbumCover(albumId, null)
+      val updatedCovers = prefs.getAlbumCovers()
       _uiState.update { state ->
-        if (state.openedCategoryId == albumId) state.copy(openedCategoryId = null) else state
+        state.copy(
+          openedCategoryId = if (state.openedCategoryId == albumId) null else state.openedCategoryId,
+          albumCovers = updatedCovers,
+        )
       }
       emitMessage("Category removed")
     }
@@ -725,18 +748,27 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setDecoyPin(decoyPin: String): String? {
-    if (!isValidPin(decoyPin)) return "Decoy PIN must be 4 to 8 digits."
-    if (prefs.verifyMainPin(decoyPin)) return "Decoy PIN must differ from your main PIN."
-    prefs.setDecoyPin(decoyPin)
-    _uiState.update { it.copy(hasDecoyPin = true) }
-    emitMessage("Decoy PIN saved")
+    if (!isValidPin(decoyPin)) return "Fake PIN must be 4 to 8 digits."
+    if (prefs.verifyMainPin(decoyPin)) return "Fake PIN must differ from your main PIN."
+    if (prefs.verifyDecoyPin(decoyPin)) return "This fake PIN is already added."
+    prefs.addDecoyPin(decoyPin)
+    val updated = prefs.getDecoyPins()
+    _uiState.update { it.copy(decoyPins = updated, hasDecoyPin = updated.isNotEmpty()) }
+    emitMessage("Fake PIN added")
     return null
+  }
+
+  fun removeDecoyPin(id: String) {
+    prefs.removeDecoyPin(id)
+    val updated = prefs.getDecoyPins()
+    _uiState.update { it.copy(decoyPins = updated, hasDecoyPin = updated.isNotEmpty()) }
+    emitMessage("Fake PIN removed")
   }
 
   fun clearDecoyPin() {
     prefs.clearDecoyPin()
-    _uiState.update { it.copy(hasDecoyPin = false) }
-    emitMessage("Decoy PIN removed")
+    _uiState.update { it.copy(decoyPins = emptyList(), hasDecoyPin = false) }
+    emitMessage("All fake PINs removed")
   }
 
   fun setSecurityQuestion(question: String, answer: String): String? {

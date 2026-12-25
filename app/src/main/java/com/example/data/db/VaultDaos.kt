@@ -18,6 +18,12 @@ interface VaultSuperCategoryDao {
   @Query("UPDATE vault_super_categories SET name = :name WHERE id = :id")
   suspend fun renameSuperCategory(id: Long, name: String)
 
+  @Query("SELECT * FROM vault_super_categories WHERE vaultScope = :scope ORDER BY createdAt ASC")
+  suspend fun getAllByScope(scope: String): List<VaultSuperCategoryEntity>
+
+  @Query("SELECT * FROM vault_super_categories ORDER BY vaultScope ASC, createdAt ASC")
+  suspend fun getAllSnapshot(): List<VaultSuperCategoryEntity>
+
   @Query("DELETE FROM vault_super_categories WHERE id = :id")
   suspend fun deleteSuperCategoryById(id: Long)
 }
@@ -38,6 +44,9 @@ interface VaultAlbumDao {
 
   @Query("UPDATE vault_albums SET superCategoryId = NULL WHERE superCategoryId = :superCategoryId")
   suspend fun clearSuperCategoryReference(superCategoryId: Long)
+
+  @Query("SELECT * FROM vault_albums ORDER BY vaultScope ASC, createdAt ASC")
+  suspend fun getAllSnapshot(): List<VaultAlbumEntity>
 
   @Query("DELETE FROM vault_albums WHERE id = :id")
   suspend fun deleteAlbumById(id: Long)
@@ -60,6 +69,9 @@ interface VaultMediaDao {
 
   @Query("SELECT * FROM vault_media WHERE vaultScope = :scope AND isTrashed = 1")
   suspend fun getTrashedMediaSnapshot(scope: String): List<VaultMediaEntity>
+
+  @Query("SELECT * FROM vault_media ORDER BY vaultScope ASC, createdAt ASC")
+  suspend fun getAllSnapshot(): List<VaultMediaEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertMedia(item: VaultMediaEntity): Long
@@ -94,6 +106,9 @@ interface VaultNoteDao {
   suspend fun insertNote(note: VaultNoteEntity): Long
 
   @Update suspend fun updateNote(note: VaultNoteEntity)
+
+  @Query("SELECT * FROM vault_notes ORDER BY vaultScope ASC, updatedAt ASC")
+  suspend fun getAllSnapshot(): List<VaultNoteEntity>
 
   @Query("DELETE FROM vault_notes WHERE id = :id")
   suspend fun deleteNoteById(id: Long)

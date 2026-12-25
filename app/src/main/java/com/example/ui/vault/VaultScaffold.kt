@@ -24,10 +24,12 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.NoteAlt
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +62,7 @@ import com.example.security.DialerTriggerMode
 import com.example.ui.MediaFilter
 import com.example.ui.VaultTab
 import com.example.ui.VaultUiState
+import com.example.ui.browser.VaultBrowserTab
 import com.example.ui.theme.BgGradientTop
 import com.example.ui.theme.NavBarBg
 import com.example.ui.theme.ObsidianBg
@@ -93,6 +96,7 @@ fun VaultScaffold(
   onOpenCategory: (Long?) -> Unit,
   onCreateAlbum: (String, Long?) -> Unit,
   onRenameAlbum: (Long, String) -> Unit,
+  onSetAlbumCover: (Long, String?) -> Unit,
   onMoveAlbumToSuperCategory: (Long, Long?) -> Unit,
   onDeleteAlbum: (Long) -> Unit,
   onToggleGridView: () -> Unit,
@@ -116,6 +120,7 @@ fun VaultScaffold(
   onCloseNoteEditor: () -> Unit,
   onChangePin: (String, String) -> String?,
   onSetDecoyPin: (String) -> String?,
+  onRemoveDecoyPin: (String) -> Unit,
   onClearDecoyPin: () -> Unit,
   onSetSecurityQuestion: (String, String) -> String?,
   onDismissPostSetupPrompt: () -> Unit,
@@ -147,6 +152,7 @@ fun VaultScaffold(
   val navItems =
     listOf(
       Triple(VaultTab.VAULT, stringResource(R.string.nav_vault), Pair(Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary)),
+      Triple(VaultTab.BROWSER, stringResource(R.string.nav_browser), Pair(Icons.Filled.Public, Icons.Outlined.Public)),
       Triple(VaultTab.NOTES, stringResource(R.string.nav_notes), Pair(Icons.Filled.NoteAlt, Icons.Outlined.NoteAlt)),
       Triple(VaultTab.TRASH, stringResource(R.string.nav_trash), Pair(Icons.Filled.DeleteOutline, Icons.Outlined.DeleteOutline)),
       Triple(VaultTab.SETTINGS, stringResource(R.string.nav_settings), Pair(Icons.Filled.Settings, Icons.Outlined.Settings)),
@@ -298,6 +304,7 @@ fun VaultScaffold(
                     onOpenCategory = onOpenCategory,
                     onCreateAlbum = onCreateAlbum,
                     onRenameAlbum = onRenameAlbum,
+                    onSetAlbumCover = onSetAlbumCover,
                     onMoveAlbumToSuperCategory = onMoveAlbumToSuperCategory,
                     onDeleteAlbum = onDeleteAlbum,
                     onToggleGridView = onToggleGridView,
@@ -309,6 +316,12 @@ fun VaultScaffold(
                     showCreateCategoryDialog = showCreateCategoryDialog,
                     onDismissCreateCategoryDialog = { showCreateCategoryDialog = false },
                     onRequestCreateCategory = { showCreateCategoryDialog = true },
+                  )
+                VaultTab.BROWSER ->
+                  VaultBrowserTab(
+                    vaultScope = state.currentScope,
+                    onExternalLaunch = onExternalLaunch,
+                    onNavigateBackToVault = { onSelectTab(VaultTab.VAULT) },
                   )
                 VaultTab.NOTES ->
                   VaultNotesTab(
@@ -341,6 +354,7 @@ fun VaultScaffold(
                     state = state,
                     onChangePin = onChangePin,
                     onSetDecoyPin = onSetDecoyPin,
+                    onRemoveDecoyPin = onRemoveDecoyPin,
                     onClearDecoyPin = onClearDecoyPin,
                     onSetSecurityQuestion = onSetSecurityQuestion,
                     onToggleBlockScreenshots = onToggleBlockScreenshots,

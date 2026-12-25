@@ -42,10 +42,13 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material3.AlertDialog
@@ -77,6 +80,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.ripple
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +122,7 @@ fun VaultHomeTab(
   onOpenCategory: (Long?) -> Unit,
   onCreateAlbum: (String, Long?) -> Unit,
   onRenameAlbum: (Long, String) -> Unit,
+  onSetAlbumCover: (Long, String?) -> Unit,
   onMoveAlbumToSuperCategory: (Long, Long?) -> Unit,
   onDeleteAlbum: (Long) -> Unit,
   onToggleGridView: () -> Unit,
@@ -136,6 +143,7 @@ fun VaultHomeTab(
   var albumPendingRename by remember { mutableStateOf<VaultAlbumEntity?>(null) }
   var albumPendingMoveGroup by remember { mutableStateOf<VaultAlbumEntity?>(null) }
   var albumPendingDelete by remember { mutableStateOf<VaultAlbumEntity?>(null) }
+  var coverTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
   var showMoveMediaDialog by remember { mutableStateOf(false) }
 
   AnimatedContent(
@@ -157,6 +165,7 @@ fun VaultHomeTab(
         onOpenCategory = { onOpenCategory(it) },
         onRequestCreateCategory = onRequestCreateCategory,
         onRenameAlbum = { albumPendingRename = it },
+        onChangeCover = { id, name -> coverTarget = id to name },
         onMoveAlbumGroup = { albumPendingMoveGroup = it },
         onDeleteAlbum = { albumPendingDelete = it },
       )
@@ -197,7 +206,7 @@ fun VaultHomeTab(
     }
   }
 
-  // Super category action menu dialog
+  // Super category (group) long-press menu dialog
   groupMenuTarget?.let { group ->
     AlertDialog(
       onDismissRequest = { groupMenuTarget = null },
@@ -212,13 +221,24 @@ fun VaultHomeTab(
             },
             shape = RoundedCornerShape(12.dp),
             color = SurfaceHigher,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("group_menu_rename"),
           ) {
-            Text(
-              text = stringResource(R.string.category_rename),
-              color = TextPrimary,
-              modifier = Modifier.padding(14.dp),
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Edit,
+                contentDescription = null,
+                tint = TealAccent,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = stringResource(R.string.super_category_rename),
+                color = TextPrimary,
+              )
+            }
           }
           Surface(
             onClick = {
@@ -227,13 +247,24 @@ fun VaultHomeTab(
             },
             shape = RoundedCornerShape(12.dp),
             color = SurfaceHigher,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("group_menu_delete"),
           ) {
-            Text(
-              text = stringResource(R.string.action_delete),
-              color = RoseDanger,
-              modifier = Modifier.padding(14.dp),
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = null,
+                tint = RoseDanger,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = stringResource(R.string.super_category_delete),
+                color = RoseDanger,
+              )
+            }
           }
         }
       },
@@ -261,7 +292,7 @@ fun VaultHomeTab(
 
   groupPendingRename?.let { group ->
     NameInputDialog(
-      title = stringResource(R.string.category_rename),
+      title = stringResource(R.string.super_category_rename),
       label = stringResource(R.string.super_category_name_label),
       initialValue = group.name,
       confirmText = stringResource(R.string.action_save),
@@ -288,8 +319,9 @@ fun VaultHomeTab(
             groupPendingDelete = null
           },
           colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+          modifier = Modifier.testTag("group_delete_confirm_button"),
         ) {
-          Text(stringResource(R.string.action_delete), color = Color.White)
+          Text(stringResource(R.string.super_category_delete), color = Color.White)
         }
       },
       dismissButton = {
@@ -364,6 +396,18 @@ fun VaultHomeTab(
     )
   }
 
+  coverTarget?.let { (targetId, targetName) ->
+    ChangeCategoryCoverSheet(
+      categoryName = targetName,
+      selectedCoverKey = state.albumCovers[targetId],
+      onDismiss = { coverTarget = null },
+      onSelectCover = { coverKey ->
+        onSetAlbumCover(targetId, coverKey)
+        coverTarget = null
+      },
+    )
+  }
+
   if (showMoveMediaDialog) {
     MoveToAlbumDialog(
       albums = albums,
@@ -390,6 +434,7 @@ private fun CategoriesOverviewView(
   onOpenCategory: (Long) -> Unit,
   onRequestCreateCategory: () -> Unit,
   onRenameAlbum: (VaultAlbumEntity) -> Unit,
+  onChangeCover: (Long, String) -> Unit,
   onMoveAlbumGroup: (VaultAlbumEntity) -> Unit,
   onDeleteAlbum: (VaultAlbumEntity) -> Unit,
 ) {
@@ -547,13 +592,16 @@ private fun CategoriesOverviewView(
     ) {
       if (showGeneralBox) {
         item(key = "general_category_box") {
+          val generalTitle = stringResource(R.string.category_general)
           CategoryBoxCard(
-            name = stringResource(R.string.category_general),
+            name = generalTitle,
             media = unfiledMedia,
             accent = TealAccent,
+            coverKey = state.albumCovers[VaultUiState.GENERAL_CATEGORY_ID],
             loadThumbnail = loadThumbnail,
             onClick = { onOpenCategory(VaultUiState.GENERAL_CATEGORY_ID) },
             onRename = null,
+            onChangeCover = { onChangeCover(VaultUiState.GENERAL_CATEGORY_ID, generalTitle) },
             onMoveGroup = null,
             onDelete = null,
             testTag = "category_box_general",
@@ -568,9 +616,11 @@ private fun CategoriesOverviewView(
           name = album.name,
           media = albumMedia,
           accent = accent,
+          coverKey = state.albumCovers[album.id],
           loadThumbnail = loadThumbnail,
           onClick = { onOpenCategory(album.id) },
           onRename = { onRenameAlbum(album) },
+          onChangeCover = { onChangeCover(album.id, album.name) },
           onMoveGroup = { onMoveAlbumGroup(album) },
           onDelete = { onDeleteAlbum(album) },
           testTag = "category_box_${album.id}",
@@ -601,15 +651,19 @@ private fun CategoryBoxCard(
   name: String,
   media: List<VaultMediaEntity>,
   accent: Color,
+  coverKey: String?,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onClick: () -> Unit,
   onRename: (() -> Unit)?,
+  onChangeCover: (() -> Unit)?,
   onMoveGroup: (() -> Unit)?,
   onDelete: (() -> Unit)?,
   testTag: String,
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
   val coverItem = media.firstOrNull()
+  val customCover = remember(coverKey) { CategoryCoverCatalog.find(coverKey) }
+  val showingPhoto = customCover == null && coverItem != null
   val photoCount = media.count { !it.isVideo }
   val videoCount = media.count { it.isVideo }
 
@@ -628,13 +682,26 @@ private fun CategoryBoxCard(
             .weight(1f)
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
             .background(
-              Brush.linearGradient(
-                listOf(accent.copy(alpha = 0.18f), SurfaceHigher)
-              )
+              if (customCover != null) {
+                Brush.verticalGradient(
+                  listOf(
+                    customCover.accentColor.copy(alpha = 0.10f),
+                    SurfaceElevated,
+                  )
+                )
+              } else {
+                Brush.linearGradient(listOf(accent.copy(alpha = 0.18f), SurfaceHigher))
+              }
             ),
         contentAlignment = Alignment.Center,
       ) {
-        if (coverItem != null) {
+        if (customCover != null) {
+          CategoryCoverTile(
+            style = customCover,
+            size = 76.dp,
+            modifier = Modifier.padding(top = 6.dp),
+          )
+        } else if (coverItem != null) {
           DecryptedThumbnail(
             item = coverItem,
             loadThumbnail = loadThumbnail,
@@ -674,7 +741,7 @@ private fun CategoryBoxCard(
           )
         }
 
-        if (onRename != null || onMoveGroup != null || onDelete != null) {
+        if (onRename != null || onChangeCover != null || onMoveGroup != null || onDelete != null) {
           Box(modifier = Modifier.align(Alignment.TopEnd)) {
             IconButton(
               onClick = { menuExpanded = true },
@@ -684,14 +751,16 @@ private fun CategoryBoxCard(
                 modifier =
                   Modifier.size(28.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f)),
+                    .background(
+                      if (showingPhoto) Color.Black.copy(alpha = 0.48f) else Color.Transparent
+                    ),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
                   imageVector = Icons.Filled.MoreVert,
                   contentDescription = "Category options",
-                  tint = Color.White,
-                  modifier = Modifier.size(16.dp),
+                  tint = if (showingPhoto) Color.White else TextSecondary,
+                  modifier = Modifier.size(19.dp),
                 )
               }
             }
@@ -699,14 +768,44 @@ private fun CategoryBoxCard(
               expanded = menuExpanded,
               onDismissRequest = { menuExpanded = false },
               containerColor = SurfaceHigher,
+              shape = RoundedCornerShape(16.dp),
             ) {
               onRename?.let { rename ->
                 DropdownMenuItem(
-                  text = { Text(stringResource(R.string.category_rename), color = TextPrimary) },
+                  text = { Text(stringResource(R.string.category_edit_name), color = TextPrimary) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Outlined.Edit,
+                      contentDescription = null,
+                      tint = TextSecondary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
                   onClick = {
                     menuExpanded = false
                     rename()
                   },
+                  modifier = Modifier.testTag("${testTag}_menu_edit_name"),
+                )
+              }
+              onChangeCover?.let { changeCover ->
+                DropdownMenuItem(
+                  text = {
+                    Text(stringResource(R.string.category_change_cover), color = TextPrimary)
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Outlined.Image,
+                      contentDescription = null,
+                      tint = TealAccent,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  onClick = {
+                    menuExpanded = false
+                    changeCover()
+                  },
+                  modifier = Modifier.testTag("${testTag}_menu_change_cover"),
                 )
               }
               onMoveGroup?.let { move ->
@@ -714,19 +813,37 @@ private fun CategoryBoxCard(
                   text = {
                     Text(stringResource(R.string.category_move_group), color = TextPrimary)
                   },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Outlined.Layers,
+                      contentDescription = null,
+                      tint = TextSecondary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
                   onClick = {
                     menuExpanded = false
                     move()
                   },
+                  modifier = Modifier.testTag("${testTag}_menu_move_group"),
                 )
               }
               onDelete?.let { delete ->
                 DropdownMenuItem(
                   text = { Text(stringResource(R.string.action_delete), color = RoseDanger) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Outlined.DeleteOutline,
+                      contentDescription = null,
+                      tint = RoseDanger,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
                   onClick = {
                     menuExpanded = false
                     delete()
                   },
+                  modifier = Modifier.testTag("${testTag}_menu_delete"),
                 )
               }
             }
@@ -1048,6 +1165,8 @@ private fun SuperCategoryChip(
   onLongClick: (() -> Unit)?,
   testTag: String,
 ) {
+  val haptics = LocalHapticFeedback.current
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = if (selected) accent.copy(alpha = 0.18f) else SurfaceElevated,
@@ -1055,7 +1174,19 @@ private fun SuperCategoryChip(
     modifier =
       Modifier.height(48.dp)
         .clip(RoundedCornerShape(14.dp))
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .combinedClickable(
+          interactionSource = interactionSource,
+          indication = ripple(color = accent.copy(alpha = 0.25f)),
+          onClick = onClick,
+          onLongClickLabel = if (onLongClick != null) "Group options" else null,
+          onLongClick =
+            onLongClick?.let { callback ->
+              {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                callback()
+              }
+            },
+        )
         .testTag(testTag),
   ) {
     Row(

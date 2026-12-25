@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Checkbox
@@ -250,33 +251,39 @@ private fun CamouflageLockPreview() {
   ) {
     Column(
       modifier =
-        Modifier.padding(horizontal = 8.dp)
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xFFF8FAFC))
-          .padding(horizontal = 6.dp, vertical = 6.dp),
-      horizontalAlignment = Alignment.End,
+        Modifier.padding(horizontal = 7.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(Color(0xFFF6F7FB))
+          .padding(horizontal = 7.dp, vertical = 7.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Text(
-        text = "Crashed",
-        fontSize = 8.sp,
+        text = "keeps stopping",
+        fontSize = 6.5.sp,
         fontWeight = FontWeight.SemiBold,
-        color = Color(0xFF0F172A),
+        color = Color(0xFF1F2329),
         maxLines = 1,
         modifier = Modifier.fillMaxWidth(),
       )
-      Spacer(modifier = Modifier.height(6.dp))
-      Box(
-        modifier =
-          Modifier.clip(RoundedCornerShape(3.dp))
-            .background(Color(0xFF1E293B))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-      ) {
-        Text(
-          text = "OK",
-          fontSize = 7.sp,
-          fontWeight = FontWeight.Bold,
-          color = Color.White,
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Outlined.Info,
+          contentDescription = null,
+          tint = Color(0xFF475569),
+          modifier = Modifier.size(7.dp),
         )
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(text = "App info", fontSize = 6.sp, color = Color(0xFF282C34))
+      }
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Outlined.Close,
+          contentDescription = null,
+          tint = Color(0xFF475569),
+          modifier = Modifier.size(7.dp),
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(text = "Close app", fontSize = 6.sp, color = Color(0xFF282C34))
       }
     }
   }

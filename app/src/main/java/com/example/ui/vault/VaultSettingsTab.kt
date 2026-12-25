@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -105,6 +106,7 @@ fun VaultSettingsTab(
   state: VaultUiState,
   onChangePin: (current: String, newPin: String) -> String?,
   onSetDecoyPin: (String) -> String?,
+  onRemoveDecoyPin: (String) -> Unit,
   onClearDecoyPin: () -> Unit,
   onSetSecurityQuestion: (question: String, answer: String) -> String?,
   onToggleBlockScreenshots: (Boolean) -> Unit,
@@ -126,11 +128,12 @@ fun VaultSettingsTab(
   val lifecycleOwner = LocalLifecycleOwner.current
 
   var showChangePinDialog by remember { mutableStateOf(false) }
-  var showDecoyPinDialog by remember { mutableStateOf(false) }
+  var showDecoyPinsPage by remember { mutableStateOf(false) }
   var showQuestionDialog by remember { mutableStateOf(false) }
   var showTriggerDialog by remember { mutableStateOf(false) }
   var showThemePage by remember { mutableStateOf(false) }
   var showAppLockPage by remember { mutableStateOf(false) }
+  var showBackupPage by remember { mutableStateOf(false) }
   var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
 
   DisposableEffect(lifecycleOwner) {
@@ -166,6 +169,25 @@ fun VaultSettingsTab(
     return
   }
 
+  if (showBackupPage) {
+    BackupRestoreScreen(
+      onExternalLaunch = onExternalLaunch,
+      onBack = { showBackupPage = false },
+    )
+    return
+  }
+
+  if (showDecoyPinsPage) {
+    DecoyPinsScreen(
+      decoyPins = state.decoyPins,
+      onAddDecoyPin = onSetDecoyPin,
+      onRemoveDecoyPin = onRemoveDecoyPin,
+      onClearAllDecoyPins = onClearDecoyPin,
+      onBack = { showDecoyPinsPage = false },
+    )
+    return
+  }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     contentPadding = PaddingValues(bottom = 32.dp),
@@ -193,14 +215,18 @@ fun VaultSettingsTab(
         )
       }
       item {
+        val decoySubtitle =
+          when (state.decoyPins.size) {
+            0 -> stringResource(R.string.settings_decoy_pin_desc)
+            1 -> "1 fake PIN configured (tap to manage)"
+            else -> "${state.decoyPins.size} fake PINs configured (tap to manage)"
+          }
         SettingsActionCard(
           icon = Icons.Outlined.Security,
           iconTint = SkyAccent,
           title = stringResource(R.string.settings_decoy_pin),
-          subtitle =
-            if (state.hasDecoyPin) stringResource(R.string.settings_decoy_enabled)
-            else stringResource(R.string.settings_decoy_pin_desc),
-          onClick = { showDecoyPinDialog = true },
+          subtitle = decoySubtitle,
+          onClick = { showDecoyPinsPage = true },
           testTag = "settings_decoy_pin",
         )
       }
@@ -367,6 +393,18 @@ fun VaultSettingsTab(
       Spacer(modifier = Modifier.height(4.dp))
       SectionHeader(stringResource(R.string.settings_section_storage))
     }
+    if (!state.isDecoy) {
+      item {
+        SettingsActionCard(
+          icon = Icons.Outlined.CloudSync,
+          iconTint = SkyAccent,
+          title = stringResource(R.string.settings_backup_restore),
+          subtitle = stringResource(R.string.settings_backup_restore_desc),
+          onClick = { showBackupPage = true },
+          testTag = "settings_backup_restore",
+        )
+      }
+    }
     item {
       Surface(
         shape = RoundedCornerShape(18.dp),
@@ -423,22 +461,6 @@ fun VaultSettingsTab(
         val err = onChangePin(current, newPin)
         if (err == null) showChangePinDialog = false
         err
-      },
-    )
-  }
-
-  if (showDecoyPinDialog) {
-    DecoyPinDialog(
-      hasExisting = state.hasDecoyPin,
-      onDismiss = { showDecoyPinDialog = false },
-      onSave = { pin ->
-        val err = onSetDecoyPin(pin)
-        if (err == null) showDecoyPinDialog = false
-        err
-      },
-      onClear = {
-        onClearDecoyPin()
-        showDecoyPinDialog = false
       },
     )
   }
@@ -806,62 +828,6 @@ private fun ChangePinDialog(
     },
     dismissButton = {
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel), color = TextSecondary) }
-    },
-  )
-}
-
-@Composable
-private fun DecoyPinDialog(
-  hasExisting: Boolean,
-  onDismiss: () -> Unit,
-  onSave: (String) -> String?,
-  onClear: () -> Unit,
-) {
-  var decoyPin by remember { mutableStateOf("") }
-  var error by remember { mutableStateOf<String?>(null) }
-
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    containerColor = SurfaceElevated,
-    title = { Text(stringResource(R.string.settings_decoy_pin), color = TextPrimary) },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-          "Dialing this separate PIN opens an isolated empty vault with its own albums and notes.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = TextSecondary,
-        )
-        OutlinedTextField(
-          value = decoyPin,
-          onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) { decoyPin = it; error = null } },
-          label = { Text("Decoy PIN (4–8 digits)") },
-          singleLine = true,
-          visualTransformation = PasswordVisualTransformation(),
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-          modifier = Modifier.fillMaxWidth(),
-        )
-        error?.let { Text(it, color = RoseDanger, style = MaterialTheme.typography.bodyMedium) }
-      }
-    },
-    confirmButton = {
-      Button(
-        onClick = { error = onSave(decoyPin) },
-        colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
-      ) {
-        Text(stringResource(R.string.action_save), color = MaterialTheme.colorScheme.onPrimary)
-      }
-    },
-    dismissButton = {
-      Row {
-        if (hasExisting) {
-          TextButton(onClick = onClear) {
-            Text(stringResource(R.string.action_clear), color = RoseDanger)
-          }
-        }
-        TextButton(onClick = onDismiss) {
-          Text(stringResource(R.string.action_cancel), color = TextSecondary)
-        }
-      }
     },
   )
 }

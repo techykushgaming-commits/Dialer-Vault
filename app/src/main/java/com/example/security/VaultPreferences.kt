@@ -3,6 +3,16 @@ package com.example.security
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.DialerSecretCodeReceiver
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class DecoyPinEntry(
+  val id: String,
+  val label: String,
+  val scope: String,
+  val displayPin: String?,
+)
 
 enum class DialerTriggerMode(val storageValue: String) {
   OFF("off"),
@@ -53,18 +63,129 @@ class VaultPreferences(context: Context) {
   fun verifyMainPin(candidate: String): Boolean =
     VaultCrypto.verifySecret(candidate, prefs.getString(KEY_MAIN_PIN_HASH, null))
 
-  fun hasDecoyPin(): Boolean = !prefs.getString(KEY_DECOY_PIN_HASH, null).isNullOrBlank()
+  fun hasDecoyPin(): Boolean = getDecoyPins().isNotEmpty()
+
+  fun getDecoyPins(): List<DecoyPinEntry> {
+    val array = loadDecoyJsonArray()
+    return buildList {
+      for (i in 0 until array.length()) {
+        val obj = array.optJSONObject(i) ?: continue
+        val id = obj.optString("id").ifBlank { continue }
+        val label = obj.optString("label").ifBlank { "Fake Pin ${i + 1}" }
+        val scope = obj.optString("scope").ifBlank { "decoy" }
+        val encrypted = obj.optString("pinEncrypted", "")
+        val displayPin =
+          if (encrypted.isNotBlank()) VaultCrypto.decryptTextWithMasterKey(encrypted) else null
+        add(DecoyPinEntry(id = id, label = label, scope = scope, displayPin = displayPin))
+      }
+    }
+  }
+
+  fun addDecoyPin(pin: String): DecoyPinEntry {
+    val array = loadDecoyJsonArray()
+    val nextIndex = findNextFakePinNumber(array)
+    val id = UUID.randomUUID().toString()
+    val scope = "decoy_${id.take(8)}"
+    val label = "Fake Pin $nextIndex"
+    val encryptedPin =
+      try {
+        VaultCrypto.encryptTextWithMasterKey(pin)
+      } catch (_: Exception) {
+        ""
+      }
+    val obj =
+      JSONObject()
+        .put("id", id)
+        .put("label", label)
+        .put("scope", scope)
+        .put("pinHash", VaultCrypto.hashSecret(pin))
+        .put("pinEncrypted", encryptedPin)
+    array.put(obj)
+    saveDecoyJsonArray(array)
+    return DecoyPinEntry(id = id, label = label, scope = scope, displayPin = pin)
+  }
 
   fun setDecoyPin(pin: String) {
-    prefs.edit().putString(KEY_DECOY_PIN_HASH, VaultCrypto.hashSecret(pin)).apply()
+    addDecoyPin(pin)
+  }
+
+  fun removeDecoyPin(id: String) {
+    val array = loadDecoyJsonArray()
+    val updated = JSONArray()
+    for (i in 0 until array.length()) {
+      val obj = array.optJSONObject(i) ?: continue
+      if (obj.optString("id") != id) updated.put(obj)
+    }
+    saveDecoyJsonArray(updated)
   }
 
   fun clearDecoyPin() {
-    prefs.edit().remove(KEY_DECOY_PIN_HASH).apply()
+    prefs
+      .edit()
+      .remove(KEY_DECOY_PIN_HASH)
+      .remove(KEY_DECOY_PINS_JSON)
+      .apply()
   }
 
-  fun verifyDecoyPin(candidate: String): Boolean =
-    VaultCrypto.verifySecret(candidate, prefs.getString(KEY_DECOY_PIN_HASH, null))
+  fun verifyDecoyPin(candidate: String): Boolean = findMatchingDecoyScope(candidate) != null
+
+  fun findMatchingDecoyScope(candidate: String): String? {
+    val array = loadDecoyJsonArray()
+    for (i in 0 until array.length()) {
+      val obj = array.optJSONObject(i) ?: continue
+      val hash = obj.optString("pinHash", "")
+      if (VaultCrypto.verifySecret(candidate, hash)) {
+        return obj.optString("scope").ifBlank { "decoy" }
+      }
+    }
+    return null
+  }
+
+  private fun loadDecoyJsonArray(): JSONArray {
+    val raw = prefs.getString(KEY_DECOY_PINS_JSON, null)
+    if (!raw.isNullOrBlank()) {
+      return try {
+        JSONArray(raw)
+      } catch (_: Exception) {
+        JSONArray()
+      }
+    }
+    // Migrate legacy single decoy hash automatically on first access
+    val legacyHash = prefs.getString(KEY_DECOY_PIN_HASH, null)
+    val migrated = JSONArray()
+    if (!legacyHash.isNullOrBlank()) {
+      migrated.put(
+        JSONObject()
+          .put("id", "legacy_decoy_1")
+          .put("label", "Fake Pin 1")
+          .put("scope", "decoy")
+          .put("pinHash", legacyHash)
+          .put("pinEncrypted", "")
+      )
+      prefs
+        .edit()
+        .putString(KEY_DECOY_PINS_JSON, migrated.toString())
+        .remove(KEY_DECOY_PIN_HASH)
+        .apply()
+    }
+    return migrated
+  }
+
+  private fun saveDecoyJsonArray(array: JSONArray) {
+    prefs.edit().putString(KEY_DECOY_PINS_JSON, array.toString()).apply()
+  }
+
+  private fun findNextFakePinNumber(array: JSONArray): Int {
+    val used = mutableSetOf<Int>()
+    for (i in 0 until array.length()) {
+      val label = array.optJSONObject(i)?.optString("label").orEmpty()
+      val match = Regex("Fake Pin (\\d+)").find(label)
+      match?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { used.add(it) }
+    }
+    var n = 1
+    while (n in used) n++
+    return n
+  }
 
   fun getSecurityQuestion(): String? = prefs.getString(KEY_SECURITY_QUESTION, null)
 
@@ -144,6 +265,32 @@ class VaultPreferences(context: Context) {
     get() = prefs.getStringSet(KEY_LOCKED_APP_PACKAGES, emptySet())?.toSet() ?: emptySet()
     set(value) = prefs.edit().putStringSet(KEY_LOCKED_APP_PACKAGES, HashSet(value)).apply()
 
+  fun getAlbumCovers(): Map<Long, String> {
+    val raw = prefs.getString(KEY_ALBUM_COVERS_JSON, null) ?: return emptyMap()
+    return try {
+      val obj = JSONObject(raw)
+      val result = mutableMapOf<Long, String>()
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val albumId = k.toLongOrNull() ?: continue
+        val coverKey = obj.optString(k, "")
+        if (coverKey.isNotBlank()) result[albumId] = coverKey
+      }
+      result
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  fun setAlbumCover(albumId: Long, coverKey: String?) {
+    val current = getAlbumCovers().toMutableMap()
+    if (coverKey.isNullOrBlank()) current.remove(albumId) else current[albumId] = coverKey
+    val obj = JSONObject()
+    current.forEach { (id, key) -> obj.put(id.toString(), key) }
+    prefs.edit().putString(KEY_ALBUM_COVERS_JSON, obj.toString()).apply()
+  }
+
   var wrappedDekBase64: String?
     get() = prefs.getString(KEY_WRAPPED_DEK, null)
     set(value) {
@@ -155,6 +302,7 @@ class VaultPreferences(context: Context) {
     private const val PREFS_NAME = "dialer_vault_prefs"
     private const val KEY_MAIN_PIN_HASH = "main_pin_hash"
     private const val KEY_DECOY_PIN_HASH = "decoy_pin_hash"
+    private const val KEY_DECOY_PINS_JSON = "decoy_pins_json"
     private const val KEY_SECURITY_QUESTION = "security_question"
     private const val KEY_SECURITY_ANSWER_HASH = "security_answer_hash"
     private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots"
@@ -169,6 +317,7 @@ class VaultPreferences(context: Context) {
     private const val KEY_APP_LOCK_MODE = "app_lock_mode"
     private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
     private const val KEY_LOCKED_APP_PACKAGES = "locked_app_packages"
+    private const val KEY_ALBUM_COVERS_JSON = "album_covers_json"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
   }
 }
