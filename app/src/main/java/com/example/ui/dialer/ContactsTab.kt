@@ -89,6 +89,7 @@ fun ContactsTab(
   contacts: List<DeviceContact>,
   isLoading: Boolean,
   onPermissionGranted: () -> Unit,
+  onExternalLaunch: () -> Unit,
   onCallNumber: (String) -> Unit,
   onLoadToKeypad: (String) -> Unit,
 ) {
@@ -174,8 +175,12 @@ fun ContactsTab(
     if (!hasPermission) {
       ContactsPermissionCard(
         deniedOnce = permissionDeniedOnce,
-        onAllowClick = { permissionLauncher.launch(Manifest.permission.READ_CONTACTS) },
+        onAllowClick = {
+          onExternalLaunch()
+          permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        },
         onOpenSettings = {
+          onExternalLaunch()
           val intent =
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
               data = Uri.fromParts("package", context.packageName, null)

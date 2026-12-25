@@ -100,6 +100,7 @@ fun MediaViewerOverlay(
   initialMediaId: Long,
   albums: List<VaultAlbumEntity>,
   fromTrash: Boolean,
+  swipeToNextVideo: Boolean,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
   prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onClose: () -> Unit,
@@ -131,6 +132,7 @@ fun MediaViewerOverlay(
   Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
     HorizontalPager(
       state = pagerState,
+      userScrollEnabled = swipeToNextVideo || !currentItem.isVideo,
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val item = items[page]

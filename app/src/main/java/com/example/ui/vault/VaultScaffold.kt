@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -53,9 +54,14 @@ import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultNoteEntity
 import com.example.data.db.VaultSuperCategoryEntity
+import com.example.security.AppLockMode
+import com.example.security.AppThemeMode
+import com.example.security.DialerTriggerMode
 import com.example.ui.MediaFilter
 import com.example.ui.VaultTab
 import com.example.ui.VaultUiState
+import com.example.ui.theme.BgGradientTop
+import com.example.ui.theme.NavBarBg
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TextMuted
@@ -116,6 +122,14 @@ fun VaultScaffold(
   onToggleBlockScreenshots: (Boolean) -> Unit,
   onToggleAutoLock: (Boolean) -> Unit,
   onToggleHaptics: (Boolean) -> Unit,
+  onToggleSwipeVideos: (Boolean) -> Unit,
+  onSetDialerTriggerMode: (DialerTriggerMode) -> Unit,
+  onSetSecretDialerCode: (String) -> Unit,
+  onToggleFacedownLock: (Boolean) -> Unit,
+  onToggleFingerprintUnlock: (Boolean) -> Unit,
+  onSetThemeMode: (AppThemeMode) -> Unit,
+  onSetAppLockMode: (AppLockMode) -> Unit,
+  onExternalLaunch: () -> Unit,
 ) {
   var showCreateCategoryDialog by remember { mutableStateOf(false) }
 
@@ -140,7 +154,9 @@ fun VaultScaffold(
     val useRail = maxWidth >= 600.dp
 
     val showFab =
-      (state.vaultTab == VaultTab.VAULT && state.selectedMediaIds.isEmpty()) ||
+      (state.vaultTab == VaultTab.VAULT &&
+        state.openedCategoryId != null &&
+        state.selectedMediaIds.isEmpty()) ||
         (state.vaultTab == VaultTab.NOTES && !state.isCreatingNote && state.editingNote == null)
 
     Scaffold(
@@ -149,7 +165,7 @@ fun VaultScaffold(
       bottomBar = {
         if (!useRail) {
           NavigationBar(
-            containerColor = Color(0xFF0F161F),
+            containerColor = NavBarBg,
             tonalElevation = 0.dp,
             windowInsets = WindowInsets.navigationBars,
           ) {
@@ -181,35 +197,20 @@ fun VaultScaffold(
       },
       floatingActionButton = {
         if (showFab) {
-          val insideCategory = state.vaultTab == VaultTab.VAULT && state.openedCategoryId != null
+          val isVaultImport = state.vaultTab == VaultTab.VAULT
           FloatingActionButton(
-            onClick = {
-              when {
-                insideCategory -> onImportClick()
-                state.vaultTab == VaultTab.VAULT -> showCreateCategoryDialog = true
-                else -> onStartNewNote()
-              }
-            },
+            onClick = { if (isVaultImport) onImportClick() else onStartNewNote() },
             containerColor = TealAccent,
-            contentColor = Color(0xFF04221E),
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             shape = RoundedCornerShape(18.dp),
             modifier =
-              Modifier.testTag(
-                when {
-                  insideCategory -> "fab_import_media"
-                  state.vaultTab == VaultTab.VAULT -> "fab_new_category"
-                  else -> "fab_new_note"
-                }
-              ),
+              Modifier.testTag(if (isVaultImport) "fab_import_media" else "fab_new_note"),
           ) {
             Icon(
               imageVector = Icons.Filled.Add,
               contentDescription =
-                when {
-                  insideCategory -> stringResource(R.string.vault_import_cd)
-                  state.vaultTab == VaultTab.VAULT -> stringResource(R.string.album_new)
-                  else -> stringResource(R.string.notes_new_cd)
-                },
+                if (isVaultImport) stringResource(R.string.vault_import_cd)
+                else stringResource(R.string.notes_new_cd),
             )
           }
         }
@@ -219,13 +220,13 @@ fun VaultScaffold(
         modifier =
           Modifier.fillMaxSize()
             .background(
-              Brush.verticalGradient(listOf(Color(0xFF0D151F), ObsidianBg))
+              Brush.verticalGradient(listOf(BgGradientTop, ObsidianBg))
             )
             .padding(innerPadding)
       ) {
         if (useRail) {
           NavigationRail(
-            containerColor = Color(0xFF0F161F),
+            containerColor = NavBarBg,
             modifier = Modifier.statusBarsPadding(),
           ) {
             Spacer(modifier = Modifier.weight(1f))
@@ -343,6 +344,14 @@ fun VaultScaffold(
                     onToggleBlockScreenshots = onToggleBlockScreenshots,
                     onToggleAutoLock = onToggleAutoLock,
                     onToggleHaptics = onToggleHaptics,
+                    onToggleSwipeVideos = onToggleSwipeVideos,
+                    onSetDialerTriggerMode = onSetDialerTriggerMode,
+                    onSetSecretDialerCode = onSetSecretDialerCode,
+                    onToggleFacedownLock = onToggleFacedownLock,
+                    onToggleFingerprintUnlock = onToggleFingerprintUnlock,
+                    onSetThemeMode = onSetThemeMode,
+                    onSetAppLockMode = onSetAppLockMode,
+                    onExternalLaunch = onExternalLaunch,
                     onLockNow = onLockVault,
                   )
               }
@@ -369,6 +378,7 @@ fun VaultScaffold(
         initialMediaId = viewerMediaId,
         albums = albums,
         fromTrash = state.activeViewerFromTrash,
+        swipeToNextVideo = state.swipeToNextVideo,
         loadFullImage = loadFullImage,
         prepareVideoPlayback = prepareVideoPlayback,
         onClose = onCloseViewer,

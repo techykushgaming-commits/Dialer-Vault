@@ -203,7 +203,7 @@ fun VaultMediaGrid(
                 Icon(
                   imageVector = Icons.Filled.Check,
                   contentDescription = null,
-                  tint = Color(0xFF04221E),
+                  tint = MaterialTheme.colorScheme.onPrimary,
                   modifier = Modifier.size(14.dp),
                 )
               }
@@ -299,7 +299,7 @@ fun VaultMediaGrid(
                   Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = Color(0xFF04221E),
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(14.dp),
                   )
                 }
@@ -362,7 +362,7 @@ fun VaultEmptyIllustrationCard(
       ) {
         Text(
           text = buttonLabel,
-          color = Color(0xFF04221E),
+          color = MaterialTheme.colorScheme.onPrimary,
           style = MaterialTheme.typography.labelLarge,
         )
       }

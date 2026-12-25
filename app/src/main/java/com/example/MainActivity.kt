@@ -5,13 +5,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,20 +19,30 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.security.AppLockMode
+import com.example.security.BiometricAuthHelper
+import com.example.security.FacedownLockDetector
 import com.example.ui.AppScreen
 import com.example.ui.DialCallResult
+import com.example.ui.SetupStage
 import com.example.ui.UiEvent
 import com.example.ui.VaultViewModel
+import com.example.ui.dialer.CamouflageCrashScreen
 import com.example.ui.dialer.DialerScreen
 import com.example.ui.theme.DialerVaultTheme
 import com.example.ui.vault.VaultScaffold
 import kotlinx.coroutines.flow.collectLatest
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
   private val viewModel: VaultViewModel by viewModels()
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,8 +50,8 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
 
     setContent {
-      DialerVaultTheme {
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
+      val state by viewModel.uiState.collectAsStateWithLifecycle()
+      DialerVaultTheme(themeMode = state.themeMode) {
         val superCategories by viewModel.superCategories.collectAsStateWithLifecycle()
         val albums by viewModel.albums.collectAsStateWithLifecycle()
         val activeMedia by viewModel.activeMedia.collectAsStateWithLifecycle()
@@ -57,6 +67,30 @@ class MainActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
           } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+          }
+        }
+
+        // Listen for face-down flip only while unlocked, enabled, and foregrounded
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val facedownDetector = remember {
+          FacedownLockDetector(this@MainActivity) { viewModel.lockVault() }
+        }
+        DisposableEffect(lifecycleOwner, state.screen, state.facedownLockEnabled) {
+          val shouldMonitor = state.screen is AppScreen.Vault && state.facedownLockEnabled
+          if (shouldMonitor && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            facedownDetector.start()
+          }
+          val observer = LifecycleEventObserver { _, event ->
+            if (shouldMonitor && event == Lifecycle.Event.ON_RESUME) {
+              facedownDetector.start()
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+              facedownDetector.stop()
+            }
+          }
+          lifecycleOwner.lifecycle.addObserver(observer)
+          onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            facedownDetector.stop()
           }
         }
 
@@ -99,7 +133,18 @@ class MainActivity : ComponentActivity() {
           ) { screen ->
             when (screen) {
               AppScreen.Dialer -> {
-                DialerScreen(
+                val showCamouflage =
+                  state.setupStage == SetupStage.NONE &&
+                    state.appLockMode == AppLockMode.CAMOUFLAGE &&
+                    !state.camouflageDismissed
+                if (showCamouflage) {
+                  CamouflageCrashScreen(
+                    hapticsEnabled = state.hapticsEnabled,
+                    onFakeCrashExit = { finishAndRemoveTask() },
+                    onRevealDialer = viewModel::dismissCamouflage,
+                  )
+                } else {
+                  DialerScreen(
                   state = state,
                   dialHistory = dialHistory,
                   contacts = contacts,
@@ -121,9 +166,12 @@ class MainActivity : ComponentActivity() {
                   onRedialNumber = viewModel::setDialInput,
                   onClearHistory = viewModel::clearDialHistory,
                   onRefreshContacts = viewModel::refreshContacts,
+                  onExternalLaunch = viewModel::markExternalActivityLaunch,
+                  onFingerprintUnlock = ::promptFingerprintUnlock,
                   onDismissRecovery = viewModel::dismissRecoveryDialog,
-                  onVerifyAndResetPin = viewModel::verifyAndResetPin,
-                )
+                    onVerifyAndResetPin = viewModel::verifyAndResetPin,
+                  )
+                }
               }
               is AppScreen.Vault -> {
                 VaultScaffold(
@@ -181,6 +229,25 @@ class MainActivity : ComponentActivity() {
                   onToggleBlockScreenshots = viewModel::setBlockScreenshots,
                   onToggleAutoLock = viewModel::setAutoLockOnBackground,
                   onToggleHaptics = viewModel::setHapticsEnabled,
+                  onToggleSwipeVideos = viewModel::setSwipeToNextVideo,
+                  onSetDialerTriggerMode = viewModel::setDialerTriggerMode,
+                  onSetSecretDialerCode = viewModel::setSecretDialerCode,
+                  onToggleFacedownLock = { enabled ->
+                    if (enabled && !facedownDetector.isAvailable()) {
+                      Toast.makeText(
+                          this@MainActivity,
+                          "Accelerometer sensor is not available on this device.",
+                          Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                    } else {
+                      viewModel.setFacedownLockEnabled(enabled)
+                    }
+                  },
+                  onToggleFingerprintUnlock = ::handleFingerprintToggle,
+                  onSetThemeMode = viewModel::setThemeMode,
+                  onSetAppLockMode = viewModel::setAppLockMode,
+                  onExternalLaunch = viewModel::markExternalActivityLaunch,
                 )
               }
             }
@@ -190,9 +257,60 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    viewModel.onAppResumed()
+  }
+
   override fun onStop() {
     super.onStop()
-    viewModel.onAppBackgrounded()
+    if (isChangingConfigurations) return
+    val shouldRemoveTask = viewModel.onAppBackgrounded()
+    if (shouldRemoveTask && !isFinishing) {
+      finishAndRemoveTask()
+    }
+  }
+
+  private fun handleFingerprintToggle(enabled: Boolean) {
+    if (!enabled) {
+      viewModel.setFingerprintUnlockEnabled(false)
+      return
+    }
+    when (val availability = BiometricAuthHelper.checkAvailability(this)) {
+      is BiometricAuthHelper.Availability.Unavailable -> {
+        Toast.makeText(this, availability.message, Toast.LENGTH_LONG).show()
+      }
+      BiometricAuthHelper.Availability.Available -> {
+        viewModel.markExternalActivityLaunch()
+        BiometricAuthHelper.prompt(
+          activity = this,
+          title = getString(R.string.biometric_prompt_title),
+          subtitle = getString(R.string.biometric_prompt_subtitle),
+          negativeButtonText = getString(R.string.action_cancel),
+          onSuccess = { viewModel.setFingerprintUnlockEnabled(true) },
+          onError = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() },
+        )
+      }
+    }
+  }
+
+  private fun promptFingerprintUnlock() {
+    when (val availability = BiometricAuthHelper.checkAvailability(this)) {
+      is BiometricAuthHelper.Availability.Unavailable -> {
+        Toast.makeText(this, availability.message, Toast.LENGTH_LONG).show()
+      }
+      BiometricAuthHelper.Availability.Available -> {
+        viewModel.markExternalActivityLaunch()
+        BiometricAuthHelper.prompt(
+          activity = this,
+          title = getString(R.string.biometric_prompt_title),
+          subtitle = getString(R.string.biometric_prompt_subtitle),
+          negativeButtonText = getString(R.string.biometric_prompt_cancel),
+          onSuccess = { viewModel.unlockWithBiometric() },
+          onError = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() },
+        )
+      }
+    }
   }
 
   private fun launchSystemDialer(number: String) {

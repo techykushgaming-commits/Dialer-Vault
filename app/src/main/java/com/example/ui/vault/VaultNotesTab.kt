@@ -211,7 +211,7 @@ private fun NoteEditorView(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.height(48.dp).testTag("note_save_button"),
       ) {
-        Text(stringResource(R.string.note_save), color = Color(0xFF04221E))
+        Text(stringResource(R.string.note_save), color = MaterialTheme.colorScheme.onPrimary)
       }
     }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device-admin>
+    <!-- Minimal policy: protects against accidental uninstall without remote wipe or lock control. -->
+    <uses-policies />
+</device-admin>

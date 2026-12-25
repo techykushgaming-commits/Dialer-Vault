@@ -14,6 +14,10 @@ import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultNoteEntity
 import com.example.data.db.VaultSuperCategoryEntity
+import com.example.DialerSecretCodeReceiver
+import com.example.security.AppLockMode
+import com.example.security.AppThemeMode
+import com.example.security.DialerTriggerMode
 import com.example.security.VaultCrypto
 import com.example.security.VaultPreferences
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +95,14 @@ data class VaultUiState(
   val blockScreenshots: Boolean = true,
   val autoLockOnBackground: Boolean = true,
   val hapticsEnabled: Boolean = true,
+  val swipeToNextVideo: Boolean = true,
+  val dialerTriggerMode: DialerTriggerMode = DialerTriggerMode.OFF,
+  val secretDialerCode: String = DialerSecretCodeReceiver.DEFAULT_CODE,
+  val facedownLockEnabled: Boolean = false,
+  val fingerprintUnlockEnabled: Boolean = false,
+  val themeMode: AppThemeMode = AppThemeMode.DARK,
+  val appLockMode: AppLockMode = AppLockMode.BASIC,
+  val camouflageDismissed: Boolean = false,
   val hasDecoyPin: Boolean = false,
   val securityQuestion: String? = null,
 ) {
@@ -128,6 +140,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         blockScreenshots = prefs.blockScreenshots,
         autoLockOnBackground = prefs.autoLockOnBackground,
         hapticsEnabled = prefs.hapticsEnabled,
+        swipeToNextVideo = prefs.swipeToNextVideo,
+        dialerTriggerMode = prefs.dialerTriggerMode,
+        secretDialerCode = prefs.secretDialerCode,
+        facedownLockEnabled = prefs.facedownLockEnabled,
+        fingerprintUnlockEnabled = prefs.fingerprintUnlockEnabled,
+        themeMode = prefs.themeMode,
+        appLockMode = prefs.appLockMode,
         hasDecoyPin = prefs.hasDecoyPin(),
         securityQuestion = prefs.getSecurityQuestion(),
       )
@@ -197,15 +216,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     suppressNextBackgroundLock = true
   }
 
-  fun onAppBackgrounded() {
+  fun onAppResumed() {
+    suppressNextBackgroundLock = false
+  }
+
+  /**
+   * Handles app backgrounding. Returns true when the task should be removed from active/recent
+   * apps (i.e. not caused by an intentional external picker, share sheet, dialer, or settings hop).
+   */
+  fun onAppBackgrounded(): Boolean {
     repository.clearStreamCache()
     if (suppressNextBackgroundLock) {
       suppressNextBackgroundLock = false
-      return
+      return false
     }
     if (_uiState.value.autoLockOnBackground && _uiState.value.screen is AppScreen.Vault) {
       lockVault()
     }
+    return true
   }
 
   fun selectDialerTab(tab: DialerTab) {
@@ -309,6 +337,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     return DialCallResult.PlaceExternalCall(input)
   }
 
+  fun unlockWithBiometric() {
+    if (prefs.hasMainPin() && _uiState.value.fingerprintUnlockEnabled) {
+      unlockVault(VaultUiState.SCOPE_MAIN)
+    }
+  }
+
   private fun unlockVault(scope: String) {
     viewModelScope.launch(Dispatchers.IO) { VaultCrypto.warmSessionKey() }
     scopeFlow.value = scope
@@ -342,8 +376,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         editingNote = null,
         isCreatingNote = false,
         showPostSetupRecoveryPrompt = false,
+        camouflageDismissed = false,
       )
     }
+  }
+
+  fun dismissCamouflage() {
+    _uiState.update { it.copy(camouflageDismissed = true) }
   }
 
   fun dismissRecoveryDialog() {
@@ -726,6 +765,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun setHapticsEnabled(enabled: Boolean) {
     prefs.hapticsEnabled = enabled
     _uiState.update { it.copy(hapticsEnabled = enabled) }
+  }
+
+  fun setSwipeToNextVideo(enabled: Boolean) {
+    prefs.swipeToNextVideo = enabled
+    _uiState.update { it.copy(swipeToNextVideo = enabled) }
+  }
+
+  fun setDialerTriggerMode(mode: DialerTriggerMode) {
+    prefs.dialerTriggerMode = mode
+    _uiState.update { it.copy(dialerTriggerMode = mode) }
+  }
+
+  fun setSecretDialerCode(code: String) {
+    prefs.secretDialerCode = code
+    _uiState.update { it.copy(secretDialerCode = prefs.secretDialerCode) }
+  }
+
+  fun setFacedownLockEnabled(enabled: Boolean) {
+    prefs.facedownLockEnabled = enabled
+    _uiState.update { it.copy(facedownLockEnabled = enabled) }
+  }
+
+  fun setFingerprintUnlockEnabled(enabled: Boolean) {
+    prefs.fingerprintUnlockEnabled = enabled
+    _uiState.update { it.copy(fingerprintUnlockEnabled = enabled) }
+  }
+
+  fun setThemeMode(mode: AppThemeMode) {
+    prefs.themeMode = mode
+    _uiState.update { it.copy(themeMode = mode) }
+  }
+
+  fun setAppLockMode(mode: AppLockMode) {
+    prefs.appLockMode = mode
+    _uiState.update { it.copy(appLockMode = mode, camouflageDismissed = true) }
   }
 
   private fun isValidPin(input: String): Boolean =

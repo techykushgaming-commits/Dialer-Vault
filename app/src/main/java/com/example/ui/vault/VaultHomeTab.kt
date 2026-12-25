@@ -42,14 +42,12 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,14 +86,12 @@ import com.example.R
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultSuperCategoryEntity
-import com.example.ui.FormatUtils
 import com.example.ui.MediaFilter
 import com.example.ui.VaultUiState
 import com.example.ui.theme.AlbumAccents
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.RoseDanger
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.SurfaceHigher
 import com.example.ui.theme.TealAccent
@@ -155,7 +151,6 @@ fun VaultHomeTab(
         allMedia = allMedia,
         loadThumbnail = loadThumbnail,
         onLockVault = onLockVault,
-        onImportClick = onImportClick,
         onSelectSuperCategory = onSelectSuperCategory,
         onRequestCreateGroup = { showCreateGroupDialog = true },
         onLongClickGroup = { groupMenuTarget = it },
@@ -389,7 +384,6 @@ private fun CategoriesOverviewView(
   allMedia: List<VaultMediaEntity>,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onLockVault: () -> Unit,
-  onImportClick: () -> Unit,
   onSelectSuperCategory: (Long?) -> Unit,
   onRequestCreateGroup: () -> Unit,
   onLongClickGroup: (VaultSuperCategoryEntity) -> Unit,
@@ -399,10 +393,6 @@ private fun CategoriesOverviewView(
   onMoveAlbumGroup: (VaultAlbumEntity) -> Unit,
   onDeleteAlbum: (VaultAlbumEntity) -> Unit,
 ) {
-  val totalBytes = remember(allMedia) { allMedia.sumOf { it.fileSizeBytes } }
-  val photoCount = remember(allMedia) { allMedia.count { !it.isVideo } }
-  val videoCount = remember(allMedia) { allMedia.count { it.isVideo } }
-
   val visibleAlbums =
     remember(albums, state.selectedSuperCategoryId) {
       if (state.selectedSuperCategoryId == null) albums
@@ -439,64 +429,8 @@ private fun CategoriesOverviewView(
       }
     }
 
-    // Encrypted status banner
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = Color.Transparent,
-      border = BorderStroke(1.dp, TealAccent.copy(alpha = 0.28f)),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Row(
-        modifier =
-          Modifier.background(
-              Brush.horizontalGradient(listOf(Color(0xFF0E292B), Color(0xFF102030)))
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier =
-            Modifier.size(44.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .background(TealAccent.copy(alpha = 0.16f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Shield,
-            contentDescription = null,
-            tint = TealAccent,
-            modifier = Modifier.size(24.dp),
-          )
-        }
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "AES-256 Encrypted",
-            style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = "${formatCountSummary(photoCount, videoCount)} · ${FormatUtils.formatBytes(totalBytes)}",
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-            color = SkyAccent.copy(alpha = 0.9f),
-          )
-        }
-        IconButton(
-          onClick = onImportClick,
-          modifier = Modifier.testTag("banner_import_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.AddPhotoAlternate,
-            contentDescription = stringResource(R.string.vault_import_cd),
-            tint = TealAccent,
-          )
-        }
-      }
-    }
-
     AnimatedVisibility(visible = state.isImporting) {
-      Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+      Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Text(
           text = stringResource(R.string.importing_media),
           style = MaterialTheme.typography.labelSmall,
@@ -511,7 +445,7 @@ private fun CategoriesOverviewView(
       }
     }
 
-    Spacer(modifier = Modifier.height(14.dp))
+    Spacer(modifier = Modifier.height(4.dp))
 
     // Super Categories strip (top-level groups)
     Row(
@@ -607,7 +541,7 @@ private fun CategoriesOverviewView(
     LazyVerticalGrid(
       columns = GridCells.Fixed(2),
       modifier = Modifier.weight(1f).fillMaxWidth(),
-      contentPadding = PaddingValues(bottom = 96.dp),
+      contentPadding = PaddingValues(bottom = 24.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1188,7 +1122,7 @@ private fun NameInputDialog(
         colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
         modifier = Modifier.testTag("name_input_confirm_button"),
       ) {
-        Text(confirmText, color = Color(0xFF04221E))
+        Text(confirmText, color = MaterialTheme.colorScheme.onPrimary)
       }
     },
     dismissButton = {

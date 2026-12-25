@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CallMade
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material.icons.outlined.StarOutline
@@ -97,9 +98,13 @@ import com.example.ui.DialerTab
 import com.example.ui.FormatUtils
 import com.example.ui.SetupStage
 import com.example.ui.VaultUiState
+import com.example.ui.theme.BgGradientBottom
+import com.example.ui.theme.BgGradientTop
 import com.example.ui.theme.DialerBg
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.KeypadPressedBg
+import com.example.ui.theme.NavBarBg
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.SurfaceWell
@@ -149,6 +154,8 @@ fun DialerScreen(
   onRedialNumber: (String) -> Unit,
   onClearHistory: () -> Unit,
   onRefreshContacts: () -> Unit,
+  onExternalLaunch: () -> Unit,
+  onFingerprintUnlock: () -> Unit,
   onDismissRecovery: () -> Unit,
   onVerifyAndResetPin: (String, String) -> String?,
 ) {
@@ -167,7 +174,7 @@ fun DialerScreen(
     contentWindowInsets = WindowInsets.navigationBars,
     bottomBar = {
       NavigationBar(
-        containerColor = Color(0xFF10151D),
+        containerColor = NavBarBg,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets.navigationBars,
       ) {
@@ -239,7 +246,7 @@ fun DialerScreen(
         Modifier.fillMaxSize()
           .background(
             Brush.verticalGradient(
-              colors = listOf(Color(0xFF0E141D), DialerBg, Color(0xFF090C10))
+              colors = listOf(BgGradientTop, DialerBg, BgGradientBottom)
             )
           )
           .statusBarsPadding()
@@ -260,6 +267,7 @@ fun DialerScreen(
                 onBackspace = onBackspace,
                 onClearInput = onClearInput,
                 onCallPressed = onCallPressed,
+                onFingerprintUnlock = onFingerprintUnlock,
               )
             DialerTab.RECENTS ->
               RecentsView(
@@ -272,6 +280,7 @@ fun DialerScreen(
                 contacts = contacts,
                 isLoading = isLoadingContacts,
                 onPermissionGranted = onRefreshContacts,
+                onExternalLaunch = onExternalLaunch,
                 onCallNumber = onDirectCall,
                 onLoadToKeypad = onRedialNumber,
               )
@@ -314,6 +323,7 @@ private fun KeypadView(
   onBackspace: () -> Unit,
   onClearInput: () -> Unit,
   onCallPressed: () -> Unit,
+  onFingerprintUnlock: () -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
   val isSetup = state.setupStage != SetupStage.NONE
@@ -462,7 +472,26 @@ private fun KeypadView(
       horizontalArrangement = Arrangement.SpaceEvenly,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Spacer(modifier = Modifier.size(72.dp))
+      Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        if (state.fingerprintUnlockEnabled && !isSetup) {
+          IconButton(
+            onClick = {
+              if (state.hapticsEnabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              }
+              onFingerprintUnlock()
+            },
+            modifier = Modifier.size(56.dp).clip(CircleShape).testTag("dialer_fingerprint_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Fingerprint,
+              contentDescription = stringResource(R.string.dialer_fingerprint_cd),
+              tint = TealAccent.copy(alpha = 0.85f),
+              modifier = Modifier.size(28.dp),
+            )
+          }
+        }
+      }
 
       // Emerald Call Button
       val callInteraction = remember { MutableInteractionSource() }
@@ -562,7 +591,7 @@ private fun DialerKeyButton(
       Modifier.size(76.dp)
         .scale(scale)
         .clip(CircleShape)
-        .background(if (pressed) Color(0xFF232D3B) else SurfaceWell)
+        .background(if (pressed) KeypadPressedBg else SurfaceWell)
         .border(1.dp, OutlineSubtle.copy(alpha = 0.5f), CircleShape)
         .combinedClickable(
           interactionSource = interactionSource,
@@ -819,7 +848,7 @@ private fun RecoveryDialog(
           colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
           modifier = Modifier.testTag("recovery_submit_button"),
         ) {
-          Text(stringResource(R.string.recovery_reset_button), color = Color(0xFF04221E))
+          Text(stringResource(R.string.recovery_reset_button), color = MaterialTheme.colorScheme.onPrimary)
         }
       }
     },

@@ -1,5 +1,13 @@
 package com.example.ui.vault
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,30 +23,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.NoPhotography
+import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,13 +73,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.DialerSecretCodeReceiver
 import com.example.R
+import com.example.security.AppLockMode
+import com.example.security.AppThemeMode
+import com.example.security.DialerTriggerMode
+import com.example.security.VaultDeviceAdminReceiver
 import com.example.ui.VaultUiState
+import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.RoseDanger
 import com.example.ui.theme.SkyAccent
@@ -74,11 +110,54 @@ fun VaultSettingsTab(
   onToggleBlockScreenshots: (Boolean) -> Unit,
   onToggleAutoLock: (Boolean) -> Unit,
   onToggleHaptics: (Boolean) -> Unit,
+  onToggleSwipeVideos: (Boolean) -> Unit,
+  onSetDialerTriggerMode: (DialerTriggerMode) -> Unit,
+  onSetSecretDialerCode: (String) -> Unit,
+  onToggleFacedownLock: (Boolean) -> Unit,
+  onToggleFingerprintUnlock: (Boolean) -> Unit,
+  onSetThemeMode: (AppThemeMode) -> Unit,
+  onSetAppLockMode: (AppLockMode) -> Unit,
+  onExternalLaunch: () -> Unit,
   onLockNow: () -> Unit,
 ) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
   var showChangePinDialog by remember { mutableStateOf(false) }
   var showDecoyPinDialog by remember { mutableStateOf(false) }
   var showQuestionDialog by remember { mutableStateOf(false) }
+  var showTriggerDialog by remember { mutableStateOf(false) }
+  var showThemePage by remember { mutableStateOf(false) }
+  var showLockModePage by remember { mutableStateOf(false) }
+  var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        isDeviceAdminActive = VaultDeviceAdminReceiver.isActive(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  if (showThemePage) {
+    ThemeModeScreen(
+      selectedMode = state.themeMode,
+      onSelectMode = onSetThemeMode,
+      onBack = { showThemePage = false },
+    )
+    return
+  }
+
+  if (showLockModePage) {
+    LockModeScreen(
+      selectedMode = state.appLockMode,
+      onSelectMode = onSetAppLockMode,
+      onBack = { showLockModePage = false },
+    )
+    return
+  }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -129,6 +208,31 @@ fun VaultSettingsTab(
           testTag = "settings_security_question",
         )
       }
+      item {
+        SettingsToggleCard(
+          icon = Icons.Outlined.Fingerprint,
+          title = stringResource(R.string.settings_fingerprint_unlock),
+          subtitle = stringResource(R.string.settings_fingerprint_unlock_desc),
+          checked = state.fingerprintUnlockEnabled,
+          onCheckedChange = onToggleFingerprintUnlock,
+          testTag = "settings_toggle_fingerprint",
+        )
+      }
+      item {
+        SettingsActionCard(
+          icon = Icons.Outlined.PhonelinkLock,
+          iconTint = SkyAccent,
+          title = stringResource(R.string.settings_lock_mode),
+          subtitle =
+            if (state.appLockMode == AppLockMode.CAMOUFLAGE) {
+              stringResource(R.string.lock_mode_camouflage_title)
+            } else {
+              stringResource(R.string.lock_mode_basic_title)
+            },
+          onClick = { showLockModePage = true },
+          testTag = "settings_lock_mode",
+        )
+      }
     }
 
     item {
@@ -157,12 +261,91 @@ fun VaultSettingsTab(
     }
     item {
       SettingsToggleCard(
+        icon = Icons.Outlined.ScreenLockPortrait,
+        title = stringResource(R.string.settings_facedown_lock),
+        subtitle = stringResource(R.string.settings_facedown_lock_desc),
+        checked = state.facedownLockEnabled,
+        onCheckedChange = onToggleFacedownLock,
+        testTag = "settings_toggle_facedown",
+      )
+    }
+    item {
+      SettingsToggleCard(
         icon = Icons.Outlined.Vibration,
         title = stringResource(R.string.settings_haptics),
         subtitle = stringResource(R.string.settings_haptics_desc),
         checked = state.hapticsEnabled,
         onCheckedChange = onToggleHaptics,
         testTag = "settings_toggle_haptics",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.Swipe,
+        title = stringResource(R.string.settings_swipe_videos),
+        subtitle = stringResource(R.string.settings_swipe_videos_desc),
+        checked = state.swipeToNextVideo,
+        onCheckedChange = onToggleSwipeVideos,
+        testTag = "settings_toggle_swipe_videos",
+      )
+    }
+    item {
+      val dialCodeText = DialerSecretCodeReceiver.formatDialString(state.secretDialerCode)
+      val triggerSubtitle =
+        when (state.dialerTriggerMode) {
+          DialerTriggerMode.OFF -> stringResource(R.string.settings_secret_code_off)
+          DialerTriggerMode.NOTIFICATION ->
+            "${stringResource(R.string.settings_secret_code_mode_notification)} · $dialCodeText"
+          DialerTriggerMode.DIRECT_LAUNCH ->
+            "${stringResource(R.string.settings_secret_code_mode_direct)} · $dialCodeText"
+        }
+      SettingsActionCard(
+        icon = Icons.Outlined.Dialpad,
+        iconTint = SkyAccent,
+        title = stringResource(R.string.settings_secret_code),
+        subtitle = triggerSubtitle,
+        onClick = { showTriggerDialog = true },
+        testTag = "settings_dialer_trigger",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.AdminPanelSettings,
+        title = stringResource(R.string.settings_device_admin),
+        subtitle = stringResource(R.string.settings_device_admin_desc),
+        checked = isDeviceAdminActive,
+        onCheckedChange = { enable ->
+          if (enable) {
+            onExternalLaunch()
+            context.startActivity(VaultDeviceAdminReceiver.createActivationIntent(context))
+          } else {
+            VaultDeviceAdminReceiver.deactivate(context)
+            isDeviceAdminActive = VaultDeviceAdminReceiver.isActive(context)
+          }
+        },
+        testTag = "settings_toggle_device_admin",
+      )
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(4.dp))
+      SectionHeader(stringResource(R.string.settings_section_appearance))
+    }
+    item {
+      val (themeIcon, themeLabel) =
+        when (state.themeMode) {
+          AppThemeMode.DARK -> Icons.Outlined.DarkMode to stringResource(R.string.theme_mode_dark)
+          AppThemeMode.LIGHT -> Icons.Outlined.LightMode to stringResource(R.string.theme_mode_light)
+          AppThemeMode.SYSTEM ->
+            Icons.Outlined.BrightnessAuto to stringResource(R.string.theme_mode_system)
+        }
+      SettingsActionCard(
+        icon = themeIcon,
+        iconTint = TealAccent,
+        title = stringResource(R.string.settings_theme_title),
+        subtitle = themeLabel,
+        onClick = { showThemePage = true },
+        testTag = "settings_theme_mode",
       )
     }
 
@@ -257,6 +440,217 @@ fun VaultSettingsTab(
       },
     )
   }
+
+  if (showTriggerDialog) {
+    DialerTriggerDialog(
+      mode = state.dialerTriggerMode,
+      selectedCode = state.secretDialerCode,
+      onSelectMode = onSetDialerTriggerMode,
+      onSelectCode = onSetSecretDialerCode,
+      onExternalLaunch = onExternalLaunch,
+      onDismiss = { showTriggerDialog = false },
+    )
+  }
+}
+
+@Composable
+private fun DialerTriggerDialog(
+  mode: DialerTriggerMode,
+  selectedCode: String,
+  onSelectMode: (DialerTriggerMode) -> Unit,
+  onSelectCode: (String) -> Unit,
+  onExternalLaunch: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  fun checkNotificationsGranted(): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
+  var hasNotifications by remember { mutableStateOf(checkNotificationsGranted()) }
+  var hasOverlay by remember { mutableStateOf(DialerSecretCodeReceiver.canLaunchDirectly(context)) }
+
+  val notificationLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      hasNotifications = granted
+    }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasNotifications = checkNotificationsGranted()
+        hasOverlay = DialerSecretCodeReceiver.canLaunchDirectly(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = SurfaceElevated,
+    title = { Text(stringResource(R.string.settings_secret_code), color = TextPrimary) },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        TriggerModeOptionRow(
+          title = stringResource(R.string.settings_secret_code_mode_off),
+          description = stringResource(R.string.settings_secret_code_mode_off_desc),
+          selected = mode == DialerTriggerMode.OFF,
+          onClick = { onSelectMode(DialerTriggerMode.OFF) },
+          testTag = "trigger_mode_off",
+        )
+        TriggerModeOptionRow(
+          title = stringResource(R.string.settings_secret_code_mode_notification),
+          description = stringResource(R.string.settings_secret_code_mode_notification_desc),
+          selected = mode == DialerTriggerMode.NOTIFICATION,
+          onClick = {
+            onSelectMode(DialerTriggerMode.NOTIFICATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifications) {
+              onExternalLaunch()
+              notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+          },
+          testTag = "trigger_mode_notification",
+        )
+        TriggerModeOptionRow(
+          title = stringResource(R.string.settings_secret_code_mode_direct),
+          description = stringResource(R.string.settings_secret_code_mode_direct_desc),
+          selected = mode == DialerTriggerMode.DIRECT_LAUNCH,
+          onClick = { onSelectMode(DialerTriggerMode.DIRECT_LAUNCH) },
+          testTag = "trigger_mode_direct",
+        )
+
+        if (mode != DialerTriggerMode.OFF) {
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = stringResource(R.string.settings_secret_code_pick_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = TealAccent,
+          )
+          DialerSecretCodeReceiver.SUPPORTED_CODES.chunked(2).forEach { pair ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              pair.forEach { code ->
+                val active = code == selectedCode
+                FilterChip(
+                  selected = active,
+                  onClick = { onSelectCode(code) },
+                  label = {
+                    Text(
+                      text = DialerSecretCodeReceiver.formatDialString(code),
+                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                    )
+                  },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = TealAccent.copy(alpha = 0.2f),
+                      selectedLabelColor = TealAccent,
+                      labelColor = TextSecondary,
+                    ),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = active,
+                      borderColor = OutlineSubtle,
+                      selectedBorderColor = TealAccent,
+                    ),
+                  modifier = Modifier.weight(1f).testTag("secret_code_chip_$code"),
+                )
+              }
+              if (pair.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+            }
+          }
+
+          if (!hasNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            OutlinedButton(
+              onClick = {
+                onExternalLaunch()
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              },
+              border = BorderStroke(1.dp, TealAccent.copy(alpha = 0.6f)),
+              modifier = Modifier.fillMaxWidth().testTag("grant_notifications_button"),
+            ) {
+              Text(stringResource(R.string.settings_grant_notifications), color = TealAccent)
+            }
+          }
+
+          if (mode == DialerTriggerMode.DIRECT_LAUNCH && !hasOverlay) {
+            OutlinedButton(
+              onClick = {
+                onExternalLaunch()
+                val intent =
+                  Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                  )
+                context.startActivity(intent)
+              },
+              border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.7f)),
+              modifier = Modifier.fillMaxWidth().testTag("grant_overlay_button"),
+            ) {
+              Text(stringResource(R.string.settings_grant_overlay), color = SkyAccent)
+            }
+          }
+
+          Text(
+            text = stringResource(R.string.settings_secret_code_note),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onDismiss,
+        colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
+      ) {
+        Text(stringResource(R.string.action_done), color = MaterialTheme.colorScheme.onPrimary)
+      }
+    },
+  )
+}
+
+@Composable
+private fun TriggerModeOptionRow(
+  title: String,
+  description: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    color = if (selected) TealAccent.copy(alpha = 0.12f) else Color.Transparent,
+    border = BorderStroke(1.dp, if (selected) TealAccent else OutlineSubtle.copy(alpha = 0.5f)),
+    modifier = Modifier.fillMaxWidth().testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      RadioButton(
+        selected = selected,
+        onClick = onClick,
+        colors = RadioButtonDefaults.colors(selectedColor = TealAccent, unselectedColor = TextMuted),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Text(text = description, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+      }
+    }
+  }
 }
 
 @Composable
@@ -343,7 +737,7 @@ private fun SettingsToggleCard(
         onCheckedChange = onCheckedChange,
         colors =
           SwitchDefaults.colors(
-            checkedThumbColor = Color(0xFF04221E),
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
             checkedTrackColor = TealAccent,
           ),
         modifier = Modifier.testTag(testTag),
@@ -393,7 +787,7 @@ private fun ChangePinDialog(
         onClick = { error = onConfirm(current, newPin) },
         colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
       ) {
-        Text(stringResource(R.string.action_save), color = Color(0xFF04221E))
+        Text(stringResource(R.string.action_save), color = MaterialTheme.colorScheme.onPrimary)
       }
     },
     dismissButton = {
@@ -440,7 +834,7 @@ private fun DecoyPinDialog(
         onClick = { error = onSave(decoyPin) },
         colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
       ) {
-        Text(stringResource(R.string.action_save), color = Color(0xFF04221E))
+        Text(stringResource(R.string.action_save), color = MaterialTheme.colorScheme.onPrimary)
       }
     },
     dismissButton = {
@@ -501,7 +895,7 @@ fun SecurityQuestionDialog(
         onClick = { error = onSave(question, answer) },
         colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
       ) {
-        Text(stringResource(R.string.action_save), color = Color(0xFF04221E))
+        Text(stringResource(R.string.action_save), color = MaterialTheme.colorScheme.onPrimary)
       }
     },
     dismissButton = {

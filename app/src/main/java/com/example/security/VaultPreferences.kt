@@ -2,6 +2,39 @@ package com.example.security
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.DialerSecretCodeReceiver
+
+enum class DialerTriggerMode(val storageValue: String) {
+  OFF("off"),
+  NOTIFICATION("notification"),
+  DIRECT_LAUNCH("direct_launch");
+
+  companion object {
+    fun fromStorage(value: String?): DialerTriggerMode =
+      entries.firstOrNull { it.storageValue == value } ?: OFF
+  }
+}
+
+enum class AppThemeMode(val storageValue: String) {
+  DARK("dark"),
+  LIGHT("light"),
+  SYSTEM("system");
+
+  companion object {
+    fun fromStorage(value: String?): AppThemeMode =
+      entries.firstOrNull { it.storageValue == value } ?: DARK
+  }
+}
+
+enum class AppLockMode(val storageValue: String) {
+  BASIC("basic"),
+  CAMOUFLAGE("camouflage");
+
+  companion object {
+    fun fromStorage(value: String?): AppLockMode =
+      entries.firstOrNull { it.storageValue == value } ?: BASIC
+  }
+}
 
 /**
  * Private preference store holding salted PBKDF2 hashes of passcodes and
@@ -66,6 +99,43 @@ class VaultPreferences(context: Context) {
     get() = prefs.getBoolean(KEY_HAPTICS, true)
     set(value) = prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
 
+  var swipeToNextVideo: Boolean
+    get() = prefs.getBoolean(KEY_SWIPE_TO_NEXT_VIDEO, true)
+    set(value) = prefs.edit().putBoolean(KEY_SWIPE_TO_NEXT_VIDEO, value).apply()
+
+  var dialerTriggerMode: DialerTriggerMode
+    get() = DialerTriggerMode.fromStorage(prefs.getString(KEY_DIALER_TRIGGER_MODE, null))
+    set(value) = prefs.edit().putString(KEY_DIALER_TRIGGER_MODE, value.storageValue).apply()
+
+  var secretDialerCode: String
+    get() {
+      val saved = prefs.getString(KEY_SECRET_DIALER_CODE, null)
+      return if (saved in DialerSecretCodeReceiver.SUPPORTED_CODES) saved!!
+      else DialerSecretCodeReceiver.DEFAULT_CODE
+    }
+    set(value) {
+      val valid =
+        if (value in DialerSecretCodeReceiver.SUPPORTED_CODES) value
+        else DialerSecretCodeReceiver.DEFAULT_CODE
+      prefs.edit().putString(KEY_SECRET_DIALER_CODE, valid).apply()
+    }
+
+  var facedownLockEnabled: Boolean
+    get() = prefs.getBoolean(KEY_FACEDOWN_LOCK, false)
+    set(value) = prefs.edit().putBoolean(KEY_FACEDOWN_LOCK, value).apply()
+
+  var fingerprintUnlockEnabled: Boolean
+    get() = prefs.getBoolean(KEY_FINGERPRINT_UNLOCK, false)
+    set(value) = prefs.edit().putBoolean(KEY_FINGERPRINT_UNLOCK, value).apply()
+
+  var themeMode: AppThemeMode
+    get() = AppThemeMode.fromStorage(prefs.getString(KEY_THEME_MODE, null))
+    set(value) = prefs.edit().putString(KEY_THEME_MODE, value.storageValue).apply()
+
+  var appLockMode: AppLockMode
+    get() = AppLockMode.fromStorage(prefs.getString(KEY_APP_LOCK_MODE, null))
+    set(value) = prefs.edit().putString(KEY_APP_LOCK_MODE, value.storageValue).apply()
+
   var wrappedDekBase64: String?
     get() = prefs.getString(KEY_WRAPPED_DEK, null)
     set(value) {
@@ -82,6 +152,13 @@ class VaultPreferences(context: Context) {
     private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots"
     private const val KEY_AUTO_LOCK = "auto_lock"
     private const val KEY_HAPTICS = "haptics_enabled"
+    private const val KEY_SWIPE_TO_NEXT_VIDEO = "swipe_to_next_video"
+    private const val KEY_DIALER_TRIGGER_MODE = "dialer_trigger_mode"
+    private const val KEY_SECRET_DIALER_CODE = "secret_dialer_code"
+    private const val KEY_FACEDOWN_LOCK = "facedown_lock_enabled"
+    private const val KEY_FINGERPRINT_UNLOCK = "fingerprint_unlock_enabled"
+    private const val KEY_THEME_MODE = "app_theme_mode"
+    private const val KEY_APP_LOCK_MODE = "app_lock_mode"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
   }
 }
