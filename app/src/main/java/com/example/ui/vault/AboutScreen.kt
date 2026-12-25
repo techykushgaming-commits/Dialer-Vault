@@ -141,16 +141,22 @@ fun AboutScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Box(
-            modifier = Modifier.size(88.dp).clip(CircleShape),
+            modifier = Modifier.size(132.dp).clip(CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            DialerIconArtwork(option = activeIcon, size = 88.dp)
+            DialerIconArtwork(option = activeIcon, size = 132.dp)
           }
           Spacer(modifier = Modifier.height(14.dp))
           Text(
             text = stringResource(R.string.about_app_version),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = TextPrimary,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "App made by Kush Ofc😝",
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = TealAccent,
           )
         }
       }
