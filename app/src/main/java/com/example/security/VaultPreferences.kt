@@ -72,7 +72,7 @@ class VaultPreferences(context: Context) {
         val obj = array.optJSONObject(i) ?: continue
         val id = obj.optString("id").ifBlank { continue }
         val label = obj.optString("label").ifBlank { "Fake Pin ${i + 1}" }
-        val scope = obj.optString("scope").ifBlank { "decoy" }
+        val scope = SHARED_DECOY_SCOPE
         val encrypted = obj.optString("pinEncrypted", "")
         val displayPin =
           if (encrypted.isNotBlank()) VaultCrypto.decryptTextWithMasterKey(encrypted) else null
@@ -85,7 +85,7 @@ class VaultPreferences(context: Context) {
     val array = loadDecoyJsonArray()
     val nextIndex = findNextFakePinNumber(array)
     val id = UUID.randomUUID().toString()
-    val scope = "decoy_${id.take(8)}"
+    val scope = SHARED_DECOY_SCOPE
     val label = "Fake Pin $nextIndex"
     val encryptedPin =
       try {
@@ -135,7 +135,7 @@ class VaultPreferences(context: Context) {
       val obj = array.optJSONObject(i) ?: continue
       val hash = obj.optString("pinHash", "")
       if (VaultCrypto.verifySecret(candidate, hash)) {
-        return obj.optString("scope").ifBlank { "decoy" }
+        return SHARED_DECOY_SCOPE
       }
     }
     return null
@@ -245,6 +245,10 @@ class VaultPreferences(context: Context) {
     get() = prefs.getBoolean(KEY_FACEDOWN_LOCK, false)
     set(value) = prefs.edit().putBoolean(KEY_FACEDOWN_LOCK, value).apply()
 
+  var shakeToLockEnabled: Boolean
+    get() = prefs.getBoolean(KEY_SHAKE_TO_LOCK, false)
+    set(value) = prefs.edit().putBoolean(KEY_SHAKE_TO_LOCK, value).apply()
+
   var fingerprintUnlockEnabled: Boolean
     get() = prefs.getBoolean(KEY_FINGERPRINT_UNLOCK, false)
     set(value) = prefs.edit().putBoolean(KEY_FINGERPRINT_UNLOCK, value).apply()
@@ -264,6 +268,14 @@ class VaultPreferences(context: Context) {
   var lockedAppPackages: Set<String>
     get() = prefs.getStringSet(KEY_LOCKED_APP_PACKAGES, emptySet())?.toSet() ?: emptySet()
     set(value) = prefs.edit().putStringSet(KEY_LOCKED_APP_PACKAGES, HashSet(value)).apply()
+
+  var breakInAlertsEnabled: Boolean
+    get() = prefs.getBoolean(KEY_BREAK_IN_ALERTS_ENABLED, false)
+    set(value) = prefs.edit().putBoolean(KEY_BREAK_IN_ALERTS_ENABLED, value).apply()
+
+  var preferredSimSlot: Int
+    get() = prefs.getInt(KEY_PREFERRED_SIM_SLOT, 0).coerceAtLeast(0)
+    set(value) = prefs.edit().putInt(KEY_PREFERRED_SIM_SLOT, value.coerceAtLeast(0)).apply()
 
   var selectedDialerIconKey: String
     get() = prefs.getString(KEY_DIALER_ICON, DialerIconManager.DEFAULT_KEY) ?: DialerIconManager.DEFAULT_KEY
@@ -306,7 +318,12 @@ class VaultPreferences(context: Context) {
       else prefs.edit().putString(KEY_WRAPPED_DEK, value).apply()
     }
 
+  var architectBypassActive: Boolean
+    get() = prefs.getBoolean(KEY_ARCHITECT_BYPASS, false)
+    set(value) = prefs.edit().putBoolean(KEY_ARCHITECT_BYPASS, value).apply()
+
   companion object {
+    const val SHARED_DECOY_SCOPE = "decoy"
     private const val PREFS_NAME = "dialer_vault_prefs"
     private const val KEY_MAIN_PIN_HASH = "main_pin_hash"
     private const val KEY_DECOY_PIN_HASH = "decoy_pin_hash"
@@ -320,14 +337,18 @@ class VaultPreferences(context: Context) {
     private const val KEY_DIALER_TRIGGER_MODE = "dialer_trigger_mode"
     private const val KEY_SECRET_DIALER_CODE = "secret_dialer_code"
     private const val KEY_FACEDOWN_LOCK = "facedown_lock_enabled"
+    private const val KEY_SHAKE_TO_LOCK = "shake_to_lock_enabled"
     private const val KEY_FINGERPRINT_UNLOCK = "fingerprint_unlock_enabled"
     private const val KEY_THEME_MODE = "app_theme_mode"
     private const val KEY_APP_LOCK_MODE = "app_lock_mode"
     private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
     private const val KEY_LOCKED_APP_PACKAGES = "locked_app_packages"
+    private const val KEY_BREAK_IN_ALERTS_ENABLED = "break_in_alerts_enabled"
+    private const val KEY_PREFERRED_SIM_SLOT = "preferred_sim_slot"
     private const val KEY_DIALER_ICON = "dialer_icon_key"
     private const val KEY_GIVEN_STAR_RATING = "given_star_rating"
     private const val KEY_ALBUM_COVERS_JSON = "album_covers_json"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
+    private const val KEY_ARCHITECT_BYPASS = "architect_bypass_active"
   }
 }

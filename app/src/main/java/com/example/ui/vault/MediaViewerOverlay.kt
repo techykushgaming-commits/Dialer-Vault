@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -37,9 +38,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Share
@@ -50,6 +54,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -76,19 +81,27 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.data.VaultMediaKind
 import com.example.data.VideoPlaybackSource
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
+import com.example.data.mediaKind
 import com.example.security.VaultCrypto
 import com.example.ui.FormatUtils
+import com.example.ui.theme.AlbumAccents
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.RoseDanger
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TealAccent
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.File
@@ -103,6 +116,8 @@ fun MediaViewerOverlay(
   swipeToNextVideo: Boolean,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
   prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
+  onSaveEditedPhoto: suspend (VaultMediaEntity, Bitmap, Boolean) -> Boolean,
+  onSaveTrimmedVideo: suspend (VaultMediaEntity, Long, Long, Boolean, Boolean) -> Boolean,
   onClose: () -> Unit,
   onSaveToGallery: (VaultMediaEntity) -> Unit,
   onShare: (VaultMediaEntity) -> Unit,
@@ -128,27 +143,44 @@ fun MediaViewerOverlay(
   var showInfoDialog by remember { mutableStateOf(false) }
   var showMoveDialog by remember { mutableStateOf(false) }
   var showDeleteConfirm by remember { mutableStateOf(false) }
+  var editingItem by remember { mutableStateOf<VaultMediaEntity?>(null) }
 
   Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
     HorizontalPager(
       state = pagerState,
-      userScrollEnabled = swipeToNextVideo || !currentItem.isVideo,
+      userScrollEnabled = swipeToNextVideo || currentItem.mediaKind() != VaultMediaKind.VIDEO,
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val item = items[page]
-      if (item.isVideo) {
-        EncryptedVideoPage(
-          item = item,
-          isActivePage = pagerState.currentPage == page,
-          prepareVideoPlayback = prepareVideoPlayback,
-          onToggleChrome = { chromeVisible = !chromeVisible },
-        )
-      } else {
-        EncryptedPhotoPage(
-          item = item,
-          loadFullImage = loadFullImage,
-          onToggleChrome = { chromeVisible = !chromeVisible },
-        )
+      when (item.mediaKind()) {
+        VaultMediaKind.VIDEO ->
+          EncryptedVideoPage(
+            item = item,
+            isActivePage = pagerState.currentPage == page,
+            prepareVideoPlayback = prepareVideoPlayback,
+            onToggleChrome = { chromeVisible = !chromeVisible },
+          )
+        VaultMediaKind.AUDIO ->
+          EncryptedAudioPage(
+            item = item,
+            isActivePage = pagerState.currentPage == page,
+            preparePlayback = prepareVideoPlayback,
+            onToggleChrome = { chromeVisible = !chromeVisible },
+          )
+        VaultMediaKind.IMAGE ->
+          EncryptedPhotoPage(
+            item = item,
+            loadFullImage = loadFullImage,
+            onToggleChrome = { chromeVisible = !chromeVisible },
+          )
+        VaultMediaKind.FILE ->
+          EncryptedFilePage(
+            item = item,
+            fromTrash = fromTrash,
+            onOpenOrShare = { onShare(item) },
+            onSaveToDevice = { onSaveToGallery(item) },
+            onToggleChrome = { chromeVisible = !chromeVisible },
+          )
       }
     }
 
@@ -242,9 +274,23 @@ fun MediaViewerOverlay(
             tint = Color.White,
             onClick = { showMoveDialog = true },
           )
+          val currentKind = currentItem.mediaKind()
+          if (currentKind == VaultMediaKind.IMAGE || currentKind == VaultMediaKind.VIDEO) {
+            ViewerActionIcon(
+              icon = Icons.Outlined.Edit,
+              label = stringResource(R.string.viewer_edit),
+              tint = TealAccent,
+              onClick = { editingItem = currentItem },
+            )
+          }
           ViewerActionIcon(
             icon = Icons.Outlined.Download,
-            label = "Restore",
+            label =
+              if (currentKind == VaultMediaKind.IMAGE || currentKind == VaultMediaKind.VIDEO) {
+                "Restore"
+              } else {
+                "Save"
+              },
             tint = Color.White,
             onClick = { onSaveToGallery(currentItem) },
           )
@@ -278,7 +324,10 @@ fun MediaViewerOverlay(
           if (currentItem.width > 0 && currentItem.height > 0) {
             DetailRow("Dimensions", "${currentItem.width} × ${currentItem.height}")
           }
-          if (currentItem.isVideo && currentItem.durationMs > 0) {
+          if (
+            (currentItem.mediaKind() == VaultMediaKind.VIDEO ||
+              currentItem.mediaKind() == VaultMediaKind.AUDIO) && currentItem.durationMs > 0
+          ) {
             DetailRow("Duration", FormatUtils.formatDuration(currentItem.durationMs))
           }
           DetailRow("Added", FormatUtils.formatShortDate(currentItem.createdAt))
@@ -340,6 +389,26 @@ fun MediaViewerOverlay(
         }
       },
     )
+  }
+
+  editingItem?.let { target ->
+    when (target.mediaKind()) {
+      VaultMediaKind.IMAGE ->
+        PhotoEditorScreen(
+          item = target,
+          loadFullImage = loadFullImage,
+          onSave = onSaveEditedPhoto,
+          onClose = { editingItem = null },
+        )
+      VaultMediaKind.VIDEO ->
+        VideoEditorScreen(
+          item = target,
+          prepareVideoPlayback = prepareVideoPlayback,
+          onSave = onSaveTrimmedVideo,
+          onClose = { editingItem = null },
+        )
+      else -> editingItem = null
+    }
   }
 }
 
@@ -697,6 +766,386 @@ private fun EncryptedVideoPage(
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
           )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun EncryptedAudioPage(
+  item: VaultMediaEntity,
+  isActivePage: Boolean,
+  preparePlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
+  onToggleChrome: () -> Unit,
+) {
+  val audioAccent = AlbumAccents.getOrElse(2) { TealAccent }
+  var source by remember(item.id) { mutableStateOf<VideoPlaybackSource?>(null) }
+  var loadingSource by remember(item.id) { mutableStateOf(true) }
+  var loadError by remember(item.id) { mutableStateOf(false) }
+  var isPrepared by remember(item.id) { mutableStateOf(false) }
+  var isPlaying by remember(item.id) { mutableStateOf(false) }
+  var positionMs by remember(item.id) { mutableLongStateOf(0L) }
+  var durationMs by remember(item.id) { mutableLongStateOf(item.durationMs) }
+  var mediaPlayerRef by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
+
+  LaunchedEffect(item.id, isActivePage) {
+    if (!isActivePage) {
+      try {
+        if (mediaPlayerRef?.isPlaying == true) mediaPlayerRef?.pause()
+      } catch (_: Exception) {
+        // Ignore
+      }
+      isPlaying = false
+      return@LaunchedEffect
+    }
+    if (source == null) {
+      loadingSource = true
+      loadError = false
+      val prepared = preparePlayback(item)
+      source = prepared
+      loadingSource = false
+      loadError = prepared == null
+    }
+  }
+
+  LaunchedEffect(source) {
+    val activeSource = source ?: return@LaunchedEffect
+    if (mediaPlayerRef != null) return@LaunchedEffect
+    try {
+      val mp =
+        MediaPlayer().apply {
+          when (activeSource) {
+            is VideoPlaybackSource.StreamingSource -> setDataSource(activeSource.dataSource)
+            is VideoPlaybackSource.LegacyTempFile -> setDataSource(activeSource.file.absolutePath)
+          }
+          setOnPreparedListener { player ->
+            isPrepared = true
+            durationMs = player.duration.toLong().coerceAtLeast(item.durationMs)
+          }
+          setOnCompletionListener {
+            isPlaying = false
+            positionMs = 0L
+          }
+          setOnErrorListener { _, _, _ ->
+            loadError = true
+            isPlaying = false
+            true
+          }
+          prepareAsync()
+        }
+      mediaPlayerRef = mp
+    } catch (_: Exception) {
+      loadError = true
+    }
+  }
+
+  DisposableEffect(item.id) {
+    onDispose {
+      try {
+        mediaPlayerRef?.stop()
+      } catch (_: Exception) {
+        // Ignore
+      }
+      try {
+        mediaPlayerRef?.release()
+      } catch (_: Exception) {
+        // Ignore
+      }
+      mediaPlayerRef = null
+      when (val s = source) {
+        is VideoPlaybackSource.StreamingSource -> s.dataSource.close()
+        is VideoPlaybackSource.LegacyTempFile -> s.file.delete()
+        null -> Unit
+      }
+    }
+  }
+
+  LaunchedEffect(isPlaying, mediaPlayerRef) {
+    while (isPlaying) {
+      val mp = mediaPlayerRef
+      if (mp != null) {
+        try {
+          positionMs = mp.currentPosition.toLong()
+          if (mp.duration > 0) durationMs = mp.duration.toLong()
+        } catch (_: Exception) {
+          break
+        }
+      }
+      delay(200)
+    }
+  }
+
+  Box(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(Brush.verticalGradient(listOf(audioAccent.copy(alpha = 0.14f), ObsidianBg)))
+        .pointerInput(item.id) { detectTapGestures(onTap = { onToggleChrome() }) }
+        .padding(horizontal = 24.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(136.dp)
+            .clip(CircleShape)
+            .background(audioAccent.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Audiotrack,
+          contentDescription = item.displayName,
+          tint = audioAccent,
+          modifier = Modifier.size(64.dp),
+        )
+      }
+      Spacer(modifier = Modifier.height(24.dp))
+      Text(
+        text = item.displayName,
+        style = MaterialTheme.typography.titleLarge,
+        color = TextPrimary,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Audio · ${FormatUtils.formatBytes(item.fileSizeBytes)}",
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+        color = TextMuted,
+      )
+      Spacer(modifier = Modifier.height(28.dp))
+
+      when {
+        loadError -> {
+          Text(
+            text = stringResource(R.string.viewer_audio_error),
+            color = RoseDanger,
+            style = MaterialTheme.typography.bodyMedium,
+          )
+        }
+        loadingSource -> {
+          CircularProgressIndicator(color = audioAccent)
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = stringResource(R.string.viewer_preparing_audio),
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+          )
+        }
+        else -> {
+          Surface(
+            color = SurfaceElevated.copy(alpha = 0.9f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+              val safeMax = durationMs.coerceAtLeast(1L).toFloat()
+              Slider(
+                value = positionMs.toFloat().coerceIn(0f, safeMax),
+                onValueChange = { value ->
+                  positionMs = value.toLong()
+                  if (isPrepared) {
+                    try {
+                      mediaPlayerRef?.seekTo(value.toInt())
+                    } catch (_: Exception) {
+                      // Ignore
+                    }
+                  }
+                },
+                valueRange = 0f..safeMax,
+                colors =
+                  SliderDefaults.colors(
+                    thumbColor = audioAccent,
+                    activeTrackColor = audioAccent,
+                    inactiveTrackColor = OutlineSubtle.copy(alpha = 0.5f),
+                  ),
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = FormatUtils.formatDuration(positionMs),
+                  fontFamily = JetBrainsMono,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TextSecondary,
+                )
+                Text(
+                  text = FormatUtils.formatDuration(durationMs),
+                  fontFamily = JetBrainsMono,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TextMuted,
+                )
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Surface(
+                  onClick = {
+                    val mp = mediaPlayerRef ?: return@Surface
+                    if (!isPrepared) return@Surface
+                    if (mp.isPlaying) {
+                      mp.pause()
+                      isPlaying = false
+                    } else {
+                      mp.start()
+                      isPlaying = true
+                    }
+                  },
+                  shape = CircleShape,
+                  color = audioAccent,
+                  modifier = Modifier.size(56.dp).testTag("audio_play_pause_button"),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                      contentDescription =
+                        if (isPlaying) stringResource(R.string.viewer_pause_audio_cd)
+                        else stringResource(R.string.viewer_play_audio_cd),
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                      modifier = Modifier.size(28.dp),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun EncryptedFilePage(
+  item: VaultMediaEntity,
+  fromTrash: Boolean,
+  onOpenOrShare: () -> Unit,
+  onSaveToDevice: () -> Unit,
+  onToggleChrome: () -> Unit,
+) {
+  val fileAccent = AlbumAccents.getOrElse(3) { TealAccent }
+  val extBadge =
+    remember(item.displayName) {
+      item.displayName
+        .substringAfterLast('.', "")
+        .uppercase()
+        .filter { it.isLetterOrDigit() }
+        .take(6)
+        .ifBlank { "FILE" }
+    }
+
+  Box(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(Brush.verticalGradient(listOf(fileAccent.copy(alpha = 0.12f), ObsidianBg)))
+        .pointerInput(item.id) { detectTapGestures(onTap = { onToggleChrome() }) }
+        .padding(horizontal = 24.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Surface(
+      shape = RoundedCornerShape(24.dp),
+      color = SurfaceElevated,
+      border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.6f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Box(
+          modifier =
+            Modifier.size(84.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .background(fileAccent.copy(alpha = 0.16f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Description,
+            contentDescription = item.displayName,
+            tint = fileAccent,
+            modifier = Modifier.size(42.dp),
+          )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = fileAccent.copy(alpha = 0.2f),
+        ) {
+          Text(
+            text = extBadge,
+            fontFamily = JetBrainsMono,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = fileAccent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+          text = item.displayName,
+          style = MaterialTheme.typography.titleLarge,
+          color = TextPrimary,
+          textAlign = TextAlign.Center,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "${FormatUtils.formatBytes(item.fileSizeBytes)} · ${item.mimeType}",
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+          color = TextMuted,
+          textAlign = TextAlign.Center,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+          text = stringResource(R.string.viewer_encrypted_file_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = TextSecondary,
+          textAlign = TextAlign.Center,
+        )
+        if (!fromTrash) {
+          Spacer(modifier = Modifier.height(22.dp))
+          Button(
+            onClick = onOpenOrShare,
+            colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("file_open_share_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Share,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = stringResource(R.string.viewer_open_share),
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+          OutlinedButton(
+            onClick = onSaveToDevice,
+            border = BorderStroke(1.dp, OutlineSubtle),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("file_save_device_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Download,
+              contentDescription = null,
+              tint = TextPrimary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = stringResource(R.string.viewer_save_device), color = TextPrimary)
+          }
         }
       }
     }

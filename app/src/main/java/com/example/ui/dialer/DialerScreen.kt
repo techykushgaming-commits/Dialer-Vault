@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -159,6 +160,7 @@ fun DialerScreen(
   onRefreshContacts: () -> Unit,
   onExternalLaunch: () -> Unit,
   onFingerprintUnlock: () -> Unit,
+  onSelectSimSlot: (Int) -> Unit,
   onDismissRecovery: () -> Unit,
   onVerifyAndResetPin: (String, String) -> String?,
 ) {
@@ -286,6 +288,7 @@ fun DialerScreen(
                 onClearInput = onClearInput,
                 onCallPressed = onCallPressed,
                 onFingerprintUnlock = onFingerprintUnlock,
+                onSelectSimSlot = onSelectSimSlot,
               )
             DialerTab.RECENTS ->
               RecentsView(
@@ -348,6 +351,7 @@ private fun KeypadView(
   onClearInput: () -> Unit,
   onCallPressed: () -> Unit,
   onFingerprintUnlock: () -> Unit,
+  onSelectSimSlot: (Int) -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
   val isSetup = state.setupStage != SetupStage.NONE
@@ -488,7 +492,72 @@ private fun KeypadView(
       }
     }
 
-    Spacer(modifier = Modifier.height(22.dp))
+    Spacer(modifier = Modifier.height(if (!isSetup && state.availableSims.size >= 2) 12.dp else 22.dp))
+
+    // Dual SIM picker (only shown when 2+ active calling SIMs are available)
+    if (!isSetup && state.availableSims.size >= 2) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        state.availableSims.take(2).forEach { sim ->
+          val selected = sim.slotIndex == state.selectedSimSlot
+          Surface(
+            onClick = {
+              if (state.hapticsEnabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              }
+              onSelectSimSlot(sim.slotIndex)
+            },
+            shape = RoundedCornerShape(24.dp),
+            color = if (selected) EmeraldPrimary.copy(alpha = 0.16f) else SurfaceWell,
+            border =
+              androidx.compose.foundation.BorderStroke(
+                width = 1.dp,
+                color = if (selected) EmeraldPrimary else OutlineSubtle.copy(alpha = 0.55f),
+              ),
+            modifier =
+              Modifier.height(48.dp)
+                .weight(1f, fill = false)
+                .widthIn(min = 120.dp, max = 180.dp)
+                .testTag("dialer_sim_chip_${sim.slotIndex}"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.SimCard,
+                contentDescription = null,
+                tint = if (selected) EmeraldPrimary else TextMuted,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Column {
+                Text(
+                  text = sim.displayLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = if (selected) EmeraldPrimary else TextPrimary,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+                if (sim.carrierName != sim.displayLabel) {
+                  Text(
+                    text = sim.carrierName,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (selected) TextPrimary.copy(alpha = 0.85f) else TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
 
     // Bottom Call + Backspace row
     Row(

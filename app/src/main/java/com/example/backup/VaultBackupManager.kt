@@ -824,7 +824,7 @@ class VaultBackupManager(private val context: Context) {
   }
 
   private fun normalizeScope(raw: String): String =
-    if (raw == "decoy" || raw.startsWith("decoy_")) raw else "main"
+    if (raw == "decoy" || raw.startsWith("decoy_")) "decoy" else "main"
 
   private fun scopeNameKey(scope: String, name: String): String =
     "$scope|${name.trim().lowercase(Locale.ROOT)}"

@@ -26,6 +26,9 @@ interface VaultSuperCategoryDao {
 
   @Query("DELETE FROM vault_super_categories WHERE id = :id")
   suspend fun deleteSuperCategoryById(id: Long)
+
+  @Query("UPDATE vault_super_categories SET vaultScope = 'decoy' WHERE vaultScope LIKE 'decoy_%'")
+  suspend fun mergeLegacyDecoyScopes()
 }
 
 @Dao
@@ -50,6 +53,9 @@ interface VaultAlbumDao {
 
   @Query("DELETE FROM vault_albums WHERE id = :id")
   suspend fun deleteAlbumById(id: Long)
+
+  @Query("UPDATE vault_albums SET vaultScope = 'decoy' WHERE vaultScope LIKE 'decoy_%'")
+  suspend fun mergeLegacyDecoyScopes()
 }
 
 @Dao
@@ -76,6 +82,8 @@ interface VaultMediaDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertMedia(item: VaultMediaEntity): Long
 
+  @Update suspend fun updateMedia(item: VaultMediaEntity)
+
   @Query("UPDATE vault_media SET albumId = :albumId WHERE id IN (:ids)")
   suspend fun moveToAlbum(ids: List<Long>, albumId: Long?)
 
@@ -93,6 +101,9 @@ interface VaultMediaDao {
 
   @Query("DELETE FROM vault_media WHERE id IN (:ids)")
   suspend fun deleteByIds(ids: List<Long>)
+
+  @Query("UPDATE vault_media SET vaultScope = 'decoy' WHERE vaultScope LIKE 'decoy_%'")
+  suspend fun mergeLegacyDecoyScopes()
 }
 
 @Dao
@@ -112,6 +123,9 @@ interface VaultNoteDao {
 
   @Query("DELETE FROM vault_notes WHERE id = :id")
   suspend fun deleteNoteById(id: Long)
+
+  @Query("UPDATE vault_notes SET vaultScope = 'decoy' WHERE vaultScope LIKE 'decoy_%'")
+  suspend fun mergeLegacyDecoyScopes()
 }
 
 @Dao

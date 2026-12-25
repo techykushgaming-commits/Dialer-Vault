@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ fun VaultNotesTab(
   editingNote: VaultNoteEntity?,
   isCreatingNote: Boolean,
   onStartNewNote: () -> Unit,
+  onOpenSearch: () -> Unit,
   onOpenNote: (VaultNoteEntity) -> Unit,
   onTogglePin: (VaultNoteEntity) -> Unit,
   onSaveNote: (existingId: Long?, title: String, content: String, isPinned: Boolean) -> Unit,
@@ -79,12 +81,27 @@ fun VaultNotesTab(
   }
 
   Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-    Text(
-      text = stringResource(R.string.notes_title),
-      style = MaterialTheme.typography.displayMedium,
-      color = TextPrimary,
-      modifier = Modifier.padding(top = 14.dp, bottom = 12.dp),
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.notes_title),
+        style = MaterialTheme.typography.displayMedium,
+        color = TextPrimary,
+        modifier = Modifier.weight(1f),
+      )
+      IconButton(
+        onClick = onOpenSearch,
+        modifier = Modifier.testTag("notes_search_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Search,
+          contentDescription = stringResource(R.string.search_cd),
+          tint = TextSecondary,
+        )
+      }
+    }
 
     if (notes.isEmpty()) {
       Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

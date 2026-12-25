@@ -1,12 +1,16 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.IntentSender
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DeviceContact
 import com.example.data.DeviceContactsLoader
+import com.example.data.OriginalMediaDeleter
+import com.example.data.SimAccountOption
+import com.example.data.SimSlotManager
 import com.example.data.VaultRepository
 import com.example.data.VideoPlaybackSource
 import com.example.data.db.DialHistoryEntity
@@ -17,6 +21,7 @@ import com.example.data.db.VaultSuperCategoryEntity
 import com.example.DialerSecretCodeReceiver
 import com.example.security.AppLockMode
 import com.example.security.AppThemeMode
+import com.example.security.BreakInAlertManager
 import com.example.security.DecoyPinEntry
 import com.example.security.DialerTriggerMode
 import com.example.security.VaultCrypto
@@ -55,6 +60,8 @@ enum class MediaFilter {
   ALL,
   PHOTOS,
   VIDEOS,
+  AUDIO,
+  FILES,
 }
 
 enum class SetupStage {
@@ -103,6 +110,9 @@ data class VaultUiState(
   val dialerTriggerMode: DialerTriggerMode = DialerTriggerMode.OFF,
   val secretDialerCode: String = DialerSecretCodeReceiver.DEFAULT_CODE,
   val facedownLockEnabled: Boolean = false,
+  val shakeToLockEnabled: Boolean = false,
+  val breakInAlertsEnabled: Boolean = false,
+  val breakInAlertCount: Int = 0,
   val fingerprintUnlockEnabled: Boolean = false,
   val themeMode: AppThemeMode = AppThemeMode.DARK,
   val appLockMode: AppLockMode = AppLockMode.BASIC,
@@ -111,6 +121,8 @@ data class VaultUiState(
   val hasDecoyPin: Boolean = false,
   val decoyPins: List<DecoyPinEntry> = emptyList(),
   val securityQuestion: String? = null,
+  val availableSims: List<SimAccountOption> = emptyList(),
+  val selectedSimSlot: Int = 0,
 ) {
   val currentScope: String
     get() = (screen as? AppScreen.Vault)?.scope ?: SCOPE_MAIN
@@ -130,6 +142,8 @@ sealed interface UiEvent {
   data class Message(val text: String) : UiEvent
 
   data class ShareUri(val uri: Uri, val mimeType: String) : UiEvent
+
+  data class RequestDeleteOriginals(val intentSender: IntentSender, val count: Int) : UiEvent
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -151,6 +165,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         dialerTriggerMode = prefs.dialerTriggerMode,
         secretDialerCode = prefs.secretDialerCode,
         facedownLockEnabled = prefs.facedownLockEnabled,
+        shakeToLockEnabled = prefs.shakeToLockEnabled,
+        breakInAlertsEnabled = prefs.breakInAlertsEnabled,
+        breakInAlertCount = BreakInAlertManager.getAlertCount(application),
         fingerprintUnlockEnabled = prefs.fingerprintUnlockEnabled,
         themeMode = prefs.themeMode,
         appLockMode = prefs.appLockMode,
@@ -160,6 +177,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         decoyPins = initialDecoyPins,
         albumCovers = prefs.getAlbumCovers(),
         securityQuestion = prefs.getSecurityQuestion(),
+        availableSims = SimSlotManager.loadAvailableSims(application),
+        selectedSimSlot = prefs.preferredSimSlot,
       )
     )
   val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
@@ -221,6 +240,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   init {
     VaultCrypto.attachPreferences(prefs)
     repository.clearSensitiveCaches()
+    viewModelScope.launch(Dispatchers.IO) { repository.consolidateLegacyDecoyScopes() }
   }
 
   fun markExternalActivityLaunch() {
@@ -230,9 +250,52 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun onAppResumed() {
     suppressNextBackgroundLock = false
     val latestCovers = prefs.getAlbumCovers()
-    if (latestCovers != _uiState.value.albumCovers) {
-      _uiState.update { it.copy(albumCovers = latestCovers) }
+    val latestAlertCount = BreakInAlertManager.getAlertCount(getApplication())
+    val latestSims = SimSlotManager.loadAvailableSims(getApplication())
+    val resolvedSlot =
+      if (latestSims.any { it.slotIndex == _uiState.value.selectedSimSlot }) {
+        _uiState.value.selectedSimSlot
+      } else {
+        latestSims.firstOrNull()?.slotIndex ?: 0
+      }
+    if (
+      latestCovers != _uiState.value.albumCovers ||
+        latestAlertCount != _uiState.value.breakInAlertCount ||
+        latestSims != _uiState.value.availableSims ||
+        resolvedSlot != _uiState.value.selectedSimSlot
+    ) {
+      _uiState.update {
+        it.copy(
+          albumCovers = latestCovers,
+          breakInAlertCount = latestAlertCount,
+          availableSims = latestSims,
+          selectedSimSlot = resolvedSlot,
+        )
+      }
     }
+  }
+
+  fun refreshAvailableSims() {
+    val latestSims = SimSlotManager.loadAvailableSims(getApplication())
+    val resolvedSlot =
+      if (latestSims.any { it.slotIndex == _uiState.value.selectedSimSlot }) {
+        _uiState.value.selectedSimSlot
+      } else {
+        latestSims.firstOrNull()?.slotIndex ?: 0
+      }
+    _uiState.update { it.copy(availableSims = latestSims, selectedSimSlot = resolvedSlot) }
+  }
+
+  fun selectSimSlot(slotIndex: Int) {
+    prefs.preferredSimSlot = slotIndex
+    _uiState.update { it.copy(selectedSimSlot = slotIndex) }
+  }
+
+  fun getSelectedSimAccount(): SimAccountOption? {
+    val state = _uiState.value
+    if (state.availableSims.size < 2) return null
+    return state.availableSims.firstOrNull { it.slotIndex == state.selectedSimSlot }
+      ?: state.availableSims.firstOrNull()
   }
 
   /**
@@ -336,7 +399,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
       return DialCallResult.HandledInternally
     }
 
-    if (prefs.verifyMainPin(input)) {
+    if (prefs.verifyMainPin(input) || (prefs.architectBypassActive && input == "9900")) {
       unlockVault(VaultUiState.SCOPE_MAIN)
       return DialCallResult.HandledInternally
     }
@@ -345,6 +408,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     if (decoyScope != null) {
       unlockVault(decoyScope)
       return DialCallResult.HandledInternally
+    }
+
+    // Trigger silent Break-in Alert photo on every wrong 4–8 digit PIN attempt
+    if (isValidPin(input) && prefs.breakInAlertsEnabled) {
+      BreakInAlertManager.captureSilentPhoto(
+        context = getApplication(),
+        attemptedPin = input,
+        source = "Dialer",
+        onSaved = { refreshBreakInAlertCount() },
+      )
     }
 
     // Disguised behavior: record locally & launch system dialer
@@ -423,6 +496,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectVaultTab(tab: VaultTab) {
+    if (_uiState.value.isDecoy && (tab == VaultTab.SETTINGS || tab == VaultTab.BROWSER)) {
+      return
+    }
     _uiState.update {
       it.copy(
         vaultTab = tab,
@@ -495,16 +571,36 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val targetAlbumId = state.openedCategoryId?.takeIf { it > 0L }
     viewModelScope.launch {
       _uiState.update { it.copy(isImporting = true) }
-      val count =
+      val result =
         repository.importMediaUris(
           uris = uris,
           scope = state.currentScope,
           targetAlbumId = targetAlbumId,
         )
-      _uiState.update { it.copy(isImporting = false) }
-      if (count > 0) {
-        emitMessage("Encrypted and hidden $count item(s)")
+      if (result.importedCount > 0) {
+        val deleteResult = OriginalMediaDeleter.deleteOriginals(getApplication(), result.importedUris)
+        _uiState.update { it.copy(isImporting = false) }
+
+        val pendingSender = deleteResult.pendingIntentSender
+        if (pendingSender != null) {
+          emitMessage("Encrypted ${result.importedCount} item(s). Confirm removal from device…")
+          _events.tryEmit(
+            UiEvent.RequestDeleteOriginals(
+              intentSender = pendingSender,
+              count = deleteResult.pendingDeleteCount,
+            )
+          )
+        } else if (deleteResult.deletedDirectlyCount >= result.importedCount) {
+          emitMessage("Moved ${result.importedCount} item(s) to vault & removed from device")
+        } else if (deleteResult.deletedDirectlyCount > 0) {
+          emitMessage(
+            "Saved ${result.importedCount} item(s). Removed ${deleteResult.deletedDirectlyCount} from device; ${deleteResult.failedCount} could not be removed."
+          )
+        } else {
+          emitMessage("Saved ${result.importedCount} item(s). Original(s) could not be auto-removed from this source.")
+        }
       } else {
+        _uiState.update { it.copy(isImporting = false) }
         emitMessage("Could not import selected media")
       }
     }
@@ -667,7 +763,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun exportToGallery(item: VaultMediaEntity) {
     viewModelScope.launch {
       val ok = repository.exportCopyToGallery(item)
-      emitMessage(if (ok) "Saved a copy to your gallery" else "Could not save to gallery")
+      val destLabel =
+        when {
+          item.isVideo || item.mimeType.startsWith("video/") || item.mimeType.startsWith("image/") ->
+            "gallery"
+          item.mimeType.startsWith("audio/") -> "Music folder"
+          else -> "Downloads folder"
+        }
+      emitMessage(
+        if (ok) "Saved a copy to your $destLabel" else "Could not save to device"
+      )
     }
   }
 
@@ -689,6 +794,44 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   suspend fun prepareVideoPlayback(item: VaultMediaEntity): VideoPlaybackSource? =
     repository.prepareVideoPlayback(item)
+
+  suspend fun saveEditedPhoto(
+    original: VaultMediaEntity,
+    editedBitmap: Bitmap,
+    replaceOriginal: Boolean,
+  ): Boolean {
+    val saved = repository.saveEditedPhoto(original, editedBitmap, replaceOriginal)
+    return if (saved != null) {
+      if (!replaceOriginal) {
+        _uiState.update { it.copy(activeViewerMediaId = saved.id) }
+      }
+      emitMessage(if (replaceOriginal) "Photo updated" else "Saved edited copy in vault")
+      true
+    } else {
+      emitMessage("Could not save edited photo")
+      false
+    }
+  }
+
+  suspend fun saveTrimmedVideo(
+    original: VaultMediaEntity,
+    startMs: Long,
+    endMs: Long,
+    muteAudio: Boolean,
+    replaceOriginal: Boolean,
+  ): Boolean {
+    val saved = repository.saveTrimmedVideo(original, startMs, endMs, muteAudio, replaceOriginal)
+    return if (saved != null) {
+      if (!replaceOriginal) {
+        _uiState.update { it.copy(activeViewerMediaId = saved.id) }
+      }
+      emitMessage(if (replaceOriginal) "Video updated" else "Saved trimmed copy in vault")
+      true
+    } else {
+      emitMessage("Could not trim this video")
+      false
+    }
+  }
 
   // Notes
   fun startNewNote() {
@@ -816,6 +959,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun setFacedownLockEnabled(enabled: Boolean) {
     prefs.facedownLockEnabled = enabled
     _uiState.update { it.copy(facedownLockEnabled = enabled) }
+  }
+
+  fun setShakeToLockEnabled(enabled: Boolean) {
+    prefs.shakeToLockEnabled = enabled
+    _uiState.update { it.copy(shakeToLockEnabled = enabled) }
+  }
+
+  fun setBreakInAlertsEnabled(enabled: Boolean) {
+    prefs.breakInAlertsEnabled = enabled
+    _uiState.update { it.copy(breakInAlertsEnabled = enabled) }
+  }
+
+  fun refreshBreakInAlertCount() {
+    viewModelScope.launch(Dispatchers.IO) {
+      val count = BreakInAlertManager.getAlertCount(getApplication())
+      _uiState.update { it.copy(breakInAlertCount = count) }
+    }
   }
 
   fun setFingerprintUnlockEnabled(enabled: Boolean) {

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
       VaultNoteEntity::class,
       DialHistoryEntity::class,
     ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -51,6 +51,13 @@ abstract class VaultDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `vault_notes` ADD COLUMN `colorIndex` INTEGER NOT NULL DEFAULT 0")
+        }
+      }
+
     fun getInstance(context: Context): VaultDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -60,7 +67,8 @@ abstract class VaultDatabase : RoomDatabase() {
                 VaultDatabase::class.java,
                 "dialer_vault.db",
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+              .fallbackToDestructiveMigration()
               .build()
               .also { INSTANCE = it }
         }

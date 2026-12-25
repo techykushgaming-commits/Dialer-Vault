@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -89,9 +92,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.VaultMediaKind
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultSuperCategoryEntity
+import com.example.data.mediaKind
 import com.example.ui.MediaFilter
 import com.example.ui.VaultUiState
 import com.example.ui.theme.AlbumAccents
@@ -113,6 +118,7 @@ fun VaultHomeTab(
   allMedia: List<VaultMediaEntity>,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onLockVault: () -> Unit,
+  onOpenSearch: () -> Unit,
   onImportClick: () -> Unit,
   onSelectFilter: (MediaFilter) -> Unit,
   onSelectSuperCategory: (Long?) -> Unit,
@@ -159,6 +165,7 @@ fun VaultHomeTab(
         allMedia = allMedia,
         loadThumbnail = loadThumbnail,
         onLockVault = onLockVault,
+        onOpenSearch = onOpenSearch,
         onSelectSuperCategory = onSelectSuperCategory,
         onRequestCreateGroup = { showCreateGroupDialog = true },
         onLongClickGroup = { groupMenuTarget = it },
@@ -194,6 +201,7 @@ fun VaultHomeTab(
         loadThumbnail = loadThumbnail,
         onBack = { onOpenCategory(null) },
         onLockVault = onLockVault,
+        onOpenSearch = onOpenSearch,
         onImportClick = onImportClick,
         onSelectFilter = onSelectFilter,
         onToggleGridView = onToggleGridView,
@@ -428,6 +436,7 @@ private fun CategoriesOverviewView(
   allMedia: List<VaultMediaEntity>,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onLockVault: () -> Unit,
+  onOpenSearch: () -> Unit,
   onSelectSuperCategory: (Long?) -> Unit,
   onRequestCreateGroup: () -> Unit,
   onLongClickGroup: (VaultSuperCategoryEntity) -> Unit,
@@ -455,13 +464,21 @@ private fun CategoriesOverviewView(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text =
-          if (state.isDecoy) stringResource(R.string.vault_decoy_title)
-          else stringResource(R.string.vault_title),
+        text = stringResource(R.string.vault_title),
         style = MaterialTheme.typography.displayMedium,
         color = TextPrimary,
         modifier = Modifier.weight(1f),
       )
+      IconButton(
+        onClick = onOpenSearch,
+        modifier = Modifier.testTag("vault_search_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Search,
+          contentDescription = stringResource(R.string.search_cd),
+          tint = TextSecondary,
+        )
+      }
       IconButton(
         onClick = onLockVault,
         modifier = Modifier.testTag("lock_vault_button"),
@@ -663,9 +680,11 @@ private fun CategoryBoxCard(
   var menuExpanded by remember { mutableStateOf(false) }
   val coverItem = media.firstOrNull()
   val customCover = remember(coverKey) { CategoryCoverCatalog.find(coverKey) }
-  val showingPhoto = customCover == null && coverItem != null
-  val photoCount = media.count { !it.isVideo }
-  val videoCount = media.count { it.isVideo }
+  val showingPhoto =
+    customCover == null &&
+      coverItem != null &&
+      (coverItem.mediaKind() == VaultMediaKind.IMAGE ||
+        coverItem.mediaKind() == VaultMediaKind.VIDEO)
 
   Surface(
     onClick = onClick,
@@ -702,21 +721,24 @@ private fun CategoryBoxCard(
             modifier = Modifier.padding(top = 6.dp),
           )
         } else if (coverItem != null) {
+          val coverKind = coverItem.mediaKind()
           DecryptedThumbnail(
             item = coverItem,
             loadThumbnail = loadThumbnail,
             modifier = Modifier.fillMaxSize(),
           )
-          Box(
-            modifier =
-              Modifier.fillMaxSize()
-                .background(
-                  Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+          if (coverKind == VaultMediaKind.IMAGE || coverKind == VaultMediaKind.VIDEO) {
+            Box(
+              modifier =
+                Modifier.fillMaxSize()
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+                    )
                   )
-                )
-          )
-          if (coverItem.isVideo) {
+            )
+          }
+          if (coverKind == VaultMediaKind.VIDEO) {
             Box(
               modifier =
                 Modifier.size(36.dp)
@@ -868,8 +890,7 @@ private fun CategoryBoxCard(
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
-          text =
-            if (media.isEmpty()) "Empty" else formatCountSummary(photoCount, videoCount),
+          text = if (media.isEmpty()) "Empty" else formatCountSummary(media),
           style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
           color = TextMuted,
           maxLines = 1,
@@ -941,6 +962,7 @@ private fun CategoryMediaDetailView(
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onBack: () -> Unit,
   onLockVault: () -> Unit,
+  onOpenSearch: () -> Unit,
   onImportClick: () -> Unit,
   onSelectFilter: (MediaFilter) -> Unit,
   onToggleGridView: () -> Unit,
@@ -953,10 +975,13 @@ private fun CategoryMediaDetailView(
   val filteredMedia =
     remember(categoryMedia, state.mediaFilter) {
       categoryMedia.filter { item ->
+        val kind = item.mediaKind()
         when (state.mediaFilter) {
           MediaFilter.ALL -> true
-          MediaFilter.PHOTOS -> !item.isVideo
-          MediaFilter.VIDEOS -> item.isVideo
+          MediaFilter.PHOTOS -> kind == VaultMediaKind.IMAGE
+          MediaFilter.VIDEOS -> kind == VaultMediaKind.VIDEO
+          MediaFilter.AUDIO -> kind == VaultMediaKind.AUDIO
+          MediaFilter.FILES -> kind == VaultMediaKind.FILE
         }
       }
     }
@@ -1025,14 +1050,22 @@ private fun CategoryMediaDetailView(
               append(parentGroupName)
               append(" · ")
             }
-            val pCount = categoryMedia.count { !it.isVideo }
-            val vCount = categoryMedia.count { it.isVideo }
-            append(formatCountSummary(pCount, vCount))
+            append(formatCountSummary(categoryMedia))
           }
           Text(
             text = sub,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
             color = TextMuted,
+          )
+        }
+        IconButton(
+          onClick = onOpenSearch,
+          modifier = Modifier.testTag("category_search_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = stringResource(R.string.search_cd),
+            tint = TextSecondary,
           )
         }
         IconButton(
@@ -1074,13 +1107,18 @@ private fun CategoryMediaDetailView(
     }
 
     // Filter chips
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
       MediaFilter.entries.forEach { filter ->
         val label =
           when (filter) {
             MediaFilter.ALL -> stringResource(R.string.filter_all)
             MediaFilter.PHOTOS -> stringResource(R.string.filter_photos)
             MediaFilter.VIDEOS -> stringResource(R.string.filter_videos)
+            MediaFilter.AUDIO -> stringResource(R.string.filter_audio)
+            MediaFilter.FILES -> stringResource(R.string.filter_files)
           }
         FilterChip(
           selected = state.mediaFilter == filter,
@@ -1217,10 +1255,26 @@ private fun SuperCategoryChip(
   }
 }
 
-private fun formatCountSummary(photos: Int, videos: Int): String {
-  val pLabel = if (photos == 1) "1 photo" else "$photos photos"
-  val vLabel = if (videos == 1) "1 video" else "$videos videos"
-  return "$pLabel · $vLabel"
+private fun formatCountSummary(media: List<VaultMediaEntity>): String {
+  var photos = 0
+  var videos = 0
+  var audio = 0
+  var files = 0
+  media.forEach { item ->
+    when (item.mediaKind()) {
+      VaultMediaKind.IMAGE -> photos++
+      VaultMediaKind.VIDEO -> videos++
+      VaultMediaKind.AUDIO -> audio++
+      VaultMediaKind.FILE -> files++
+    }
+  }
+  val parts = buildList {
+    if (photos > 0) add(if (photos == 1) "1 photo" else "$photos photos")
+    if (videos > 0) add(if (videos == 1) "1 video" else "$videos videos")
+    if (audio > 0) add("$audio audio")
+    if (files > 0) add(if (files == 1) "1 file" else "$files files")
+  }
+  return if (parts.isEmpty()) "0 items" else parts.joinToString(" · ")
 }
 
 @Composable

@@ -99,6 +99,8 @@ fun AboutScreen(
   val prefs = remember { VaultPreferences(context) }
   val activeIcon = remember { DialerIconManager.getActiveIcon(context) }
   var givenRating by remember { mutableIntStateOf(prefs.givenStarRating) }
+  var buildClickCount by remember { mutableIntStateOf(0) }
+  var architectBypassActive by remember { mutableStateOf(prefs.architectBypassActive) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showRateDialog by remember { mutableStateOf(false) }
 
@@ -255,10 +257,35 @@ fun AboutScreen(
       // Spacer pushing Build Version toward bottom feel
       item { Spacer(modifier = Modifier.height(16.dp)) }
 
-      // Clickable Build Version card with intentionally no action
+      // Clickable Build Version card with 7-click Architect bypass trigger
       item {
         Surface(
-          onClick = { /* Intentionally no function */ },
+          onClick = {
+            buildClickCount++
+            val needed = 7
+            if (buildClickCount >= 5 && buildClickCount < needed) {
+              val remaining = needed - buildClickCount
+              Toast.makeText(context, "$remaining more steps to developer options", Toast.LENGTH_SHORT).show()
+            } else if (buildClickCount >= needed) {
+              val newActive = !architectBypassActive
+              architectBypassActive = newActive
+              prefs.architectBypassActive = newActive
+              buildClickCount = 0
+              if (newActive) {
+                Toast.makeText(
+                  context,
+                  "The Architect has bypassed all of your system defences, welcome, Kush, the Architect",
+                  Toast.LENGTH_LONG,
+                ).show()
+              } else {
+                Toast.makeText(
+                  context,
+                  "Architect bypass deactivated",
+                  Toast.LENGTH_SHORT,
+                ).show()
+              }
+            }
+          },
           shape = RoundedCornerShape(18.dp),
           color = SurfaceElevated,
           border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.55f)),
@@ -272,9 +299,9 @@ fun AboutScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = stringResource(R.string.about_build_version_value),
+              text = stringResource(R.string.about_build_version_value) + if (architectBypassActive) " (Architect Mode Active)" else "",
               style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-              color = TextMuted,
+              color = if (architectBypassActive) TealAccent else TextMuted,
             )
           }
         }

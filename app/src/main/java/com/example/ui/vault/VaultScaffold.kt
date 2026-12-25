@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -26,11 +29,17 @@ import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.NoteAlt
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +52,21 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.VideoPlaybackSource
@@ -63,16 +81,15 @@ import com.example.ui.MediaFilter
 import com.example.ui.VaultTab
 import com.example.ui.VaultUiState
 import com.example.ui.browser.VaultBrowserTab
+import com.example.ui.theme.AlbumAccents
 import com.example.ui.theme.BgGradientTop
 import com.example.ui.theme.NavBarBg
 import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.OutlineSubtle
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 
 @Composable
 fun VaultScaffold(
@@ -85,9 +102,11 @@ fun VaultScaffold(
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
   prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
+  onSaveEditedPhoto: suspend (VaultMediaEntity, Bitmap, Boolean) -> Boolean,
+  onSaveTrimmedVideo: suspend (VaultMediaEntity, Long, Long, Boolean, Boolean) -> Boolean,
   onSelectTab: (VaultTab) -> Unit,
   onLockVault: () -> Unit,
-  onImportClick: () -> Unit,
+  onImportMimeTypes: (Array<String>) -> Unit,
   onSelectFilter: (MediaFilter) -> Unit,
   onSelectSuperCategory: (Long?) -> Unit,
   onCreateSuperCategory: (String) -> Unit,
@@ -131,6 +150,9 @@ fun VaultScaffold(
   onSetDialerTriggerMode: (DialerTriggerMode) -> Unit,
   onSetSecretDialerCode: (String) -> Unit,
   onToggleFacedownLock: (Boolean) -> Unit,
+  onToggleShakeToLock: (Boolean) -> Unit,
+  onToggleBreakInAlerts: (Boolean) -> Unit,
+  onBreakInAlertsChanged: () -> Unit,
   onToggleFingerprintUnlock: (Boolean) -> Unit,
   onSetThemeMode: (AppThemeMode) -> Unit,
   onSetAppLockMode: (AppLockMode) -> Unit,
@@ -139,8 +161,20 @@ fun VaultScaffold(
   onExternalLaunch: () -> Unit,
 ) {
   var showCreateCategoryDialog by remember { mutableStateOf(false) }
+  var showImportMenu by remember { mutableStateOf(false) }
+  var showSmartSearch by remember { mutableStateOf(false) }
 
-  BackHandler(enabled = state.activeViewerMediaId == null && !state.isCreatingNote && state.editingNote == null) {
+  LaunchedEffect(state.vaultTab, state.openedCategoryId) {
+    showImportMenu = false
+  }
+
+  BackHandler(
+    enabled =
+      !showSmartSearch &&
+        state.activeViewerMediaId == null &&
+        !state.isCreatingNote &&
+        state.editingNote == null
+  ) {
     when {
       state.selectedMediaIds.isNotEmpty() -> onClearSelection()
       state.vaultTab == VaultTab.VAULT && state.openedCategoryId != null -> onOpenCategory(null)
@@ -150,13 +184,17 @@ fun VaultScaffold(
   }
 
   val navItems =
-    listOf(
-      Triple(VaultTab.VAULT, stringResource(R.string.nav_vault), Pair(Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary)),
-      Triple(VaultTab.BROWSER, stringResource(R.string.nav_browser), Pair(Icons.Filled.Public, Icons.Outlined.Public)),
-      Triple(VaultTab.NOTES, stringResource(R.string.nav_notes), Pair(Icons.Filled.NoteAlt, Icons.Outlined.NoteAlt)),
-      Triple(VaultTab.TRASH, stringResource(R.string.nav_trash), Pair(Icons.Filled.DeleteOutline, Icons.Outlined.DeleteOutline)),
-      Triple(VaultTab.SETTINGS, stringResource(R.string.nav_settings), Pair(Icons.Filled.Settings, Icons.Outlined.Settings)),
-    )
+    buildList {
+      add(Triple(VaultTab.VAULT, stringResource(R.string.nav_vault), Pair(Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary)))
+      if (!state.isDecoy) {
+        add(Triple(VaultTab.BROWSER, stringResource(R.string.nav_browser), Pair(Icons.Filled.Public, Icons.Outlined.Public)))
+      }
+      add(Triple(VaultTab.NOTES, stringResource(R.string.nav_notes), Pair(Icons.Filled.NoteAlt, Icons.Outlined.NoteAlt)))
+      add(Triple(VaultTab.TRASH, stringResource(R.string.nav_trash), Pair(Icons.Filled.DeleteOutline, Icons.Outlined.DeleteOutline)))
+      if (!state.isDecoy) {
+        add(Triple(VaultTab.SETTINGS, stringResource(R.string.nav_settings), Pair(Icons.Filled.Settings, Icons.Outlined.Settings)))
+      }
+    }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 600.dp
@@ -206,20 +244,79 @@ fun VaultScaffold(
       floatingActionButton = {
         if (showFab) {
           val isVaultImport = state.vaultTab == VaultTab.VAULT
-          FloatingActionButton(
-            onClick = { if (isVaultImport) onImportClick() else onStartNewNote() },
-            containerColor = TealAccent,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(18.dp),
-            modifier =
-              Modifier.testTag(if (isVaultImport) "fab_import_media" else "fab_new_note"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Add,
-              contentDescription =
-                if (isVaultImport) stringResource(R.string.vault_import_cd)
-                else stringResource(R.string.notes_new_cd),
-            )
+          Box {
+            FloatingActionButton(
+              onClick = {
+                if (isVaultImport) showImportMenu = true else onStartNewNote()
+              },
+              containerColor = TealAccent,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+              shape = RoundedCornerShape(18.dp),
+              modifier =
+                Modifier.testTag(if (isVaultImport) "fab_import_media" else "fab_new_note"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription =
+                  if (isVaultImport) stringResource(R.string.vault_import_cd)
+                  else stringResource(R.string.notes_new_cd),
+              )
+            }
+
+            if (isVaultImport) {
+              DropdownMenu(
+                expanded = showImportMenu,
+                onDismissRequest = { showImportMenu = false },
+                offset = DpOffset(x = 0.dp, y = (-8).dp),
+                containerColor = SurfaceElevated,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.7f)),
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+                modifier = Modifier.widthIn(min = 184.dp).testTag("import_type_popup"),
+              ) {
+                ImportOptionMenuItem(
+                  label = stringResource(R.string.import_option_video),
+                  icon = Icons.Outlined.Videocam,
+                  accent = TealAccent,
+                  testTag = "import_option_video",
+                  onClick = {
+                    showImportMenu = false
+                    onImportMimeTypes(arrayOf("video/*"))
+                  },
+                )
+                ImportOptionMenuItem(
+                  label = stringResource(R.string.import_option_image),
+                  icon = Icons.Outlined.Image,
+                  accent = AlbumAccents.getOrElse(1) { TealAccent },
+                  testTag = "import_option_image",
+                  onClick = {
+                    showImportMenu = false
+                    onImportMimeTypes(arrayOf("image/*"))
+                  },
+                )
+                ImportOptionMenuItem(
+                  label = stringResource(R.string.import_option_audio),
+                  icon = Icons.Outlined.Audiotrack,
+                  accent = AlbumAccents.getOrElse(2) { TealAccent },
+                  testTag = "import_option_audio",
+                  onClick = {
+                    showImportMenu = false
+                    onImportMimeTypes(arrayOf("audio/*"))
+                  },
+                )
+                ImportOptionMenuItem(
+                  label = stringResource(R.string.import_option_file),
+                  icon = Icons.Outlined.Description,
+                  accent = AlbumAccents.getOrElse(3) { TealAccent },
+                  testTag = "import_option_file",
+                  onClick = {
+                    showImportMenu = false
+                    onImportMimeTypes(arrayOf("*/*"))
+                  },
+                )
+              }
+            }
           }
         }
       },
@@ -281,8 +378,14 @@ fun VaultScaffold(
           contentAlignment = Alignment.TopCenter,
         ) {
           Box(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
+            val effectiveTab =
+              if (state.isDecoy && (state.vaultTab == VaultTab.BROWSER || state.vaultTab == VaultTab.SETTINGS)) {
+                VaultTab.VAULT
+              } else {
+                state.vaultTab
+              }
             AnimatedContent(
-              targetState = state.vaultTab,
+              targetState = effectiveTab,
               transitionSpec = { fadeIn() togetherWith fadeOut() },
               label = "vault_tab_content",
             ) { tab ->
@@ -295,7 +398,8 @@ fun VaultScaffold(
                     allMedia = activeMedia,
                     loadThumbnail = loadThumbnail,
                     onLockVault = onLockVault,
-                    onImportClick = onImportClick,
+                    onOpenSearch = { showSmartSearch = true },
+                    onImportClick = { showImportMenu = true },
                     onSelectFilter = onSelectFilter,
                     onSelectSuperCategory = onSelectSuperCategory,
                     onCreateSuperCategory = onCreateSuperCategory,
@@ -329,6 +433,7 @@ fun VaultScaffold(
                     editingNote = state.editingNote,
                     isCreatingNote = state.isCreatingNote,
                     onStartNewNote = onStartNewNote,
+                    onOpenSearch = { showSmartSearch = true },
                     onOpenNote = onOpenNote,
                     onTogglePin = onTogglePinNote,
                     onSaveNote = onSaveNote,
@@ -352,6 +457,12 @@ fun VaultScaffold(
                 VaultTab.SETTINGS ->
                   VaultSettingsTab(
                     state = state,
+                    activeMedia = activeMedia,
+                    trashedMedia = trashedMedia,
+                    albums = albums,
+                    loadThumbnail = loadThumbnail,
+                    onDeleteForever = onDeleteForever,
+                    onEmptyTrash = onEmptyTrash,
                     onChangePin = onChangePin,
                     onSetDecoyPin = onSetDecoyPin,
                     onRemoveDecoyPin = onRemoveDecoyPin,
@@ -364,6 +475,9 @@ fun VaultScaffold(
                     onSetDialerTriggerMode = onSetDialerTriggerMode,
                     onSetSecretDialerCode = onSetSecretDialerCode,
                     onToggleFacedownLock = onToggleFacedownLock,
+                    onToggleShakeToLock = onToggleShakeToLock,
+                    onToggleBreakInAlerts = onToggleBreakInAlerts,
+                    onBreakInAlertsChanged = onBreakInAlertsChanged,
                     onToggleFingerprintUnlock = onToggleFingerprintUnlock,
                     onSetThemeMode = onSetThemeMode,
                     onSetAppLockMode = onSetAppLockMode,
@@ -379,12 +493,35 @@ fun VaultScaffold(
       }
     }
 
+    if (showSmartSearch && !state.isCreatingNote && state.editingNote == null) {
+      VaultSmartSearchOverlay(
+        superCategories = superCategories,
+        albums = albums,
+        activeMedia = activeMedia,
+        notes = notes,
+        loadThumbnail = loadThumbnail,
+        onClose = { showSmartSearch = false },
+        onOpenCategory = { categoryId ->
+          showSmartSearch = false
+          onSelectTab(VaultTab.VAULT)
+          onOpenCategory(categoryId)
+        },
+        onOpenMedia = { media -> onOpenMedia(media.id, false) },
+        onOpenNote = { note ->
+          showSmartSearch = false
+          onSelectTab(VaultTab.NOTES)
+          onOpenNote(note)
+        },
+      )
+    }
+
     // Full-screen media viewer overlay scoped to the currently opened category
     val viewerMediaId = state.activeViewerMediaId
     if (viewerMediaId != null) {
       val sourceList =
         when {
           state.activeViewerFromTrash -> trashedMedia
+          showSmartSearch -> activeMedia
           state.openedCategoryId == VaultUiState.GENERAL_CATEGORY_ID ->
             activeMedia.filter { it.albumId == null }
           state.openedCategoryId != null ->
@@ -399,6 +536,8 @@ fun VaultScaffold(
         swipeToNextVideo = state.swipeToNextVideo,
         loadFullImage = loadFullImage,
         prepareVideoPlayback = prepareVideoPlayback,
+        onSaveEditedPhoto = onSaveEditedPhoto,
+        onSaveTrimmedVideo = onSaveTrimmedVideo,
         onClose = onCloseViewer,
         onSaveToGallery = onSaveToGallery,
         onShare = onShareMedia,
@@ -417,4 +556,39 @@ fun VaultScaffold(
       )
     }
   }
+}
+
+@Composable
+private fun ImportOptionMenuItem(
+  label: String,
+  icon: ImageVector,
+  accent: Color,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  DropdownMenuItem(
+    text = {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+        color = TextPrimary,
+      )
+    },
+    leadingIcon = {
+      Box(
+        modifier =
+          Modifier.size(34.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = accent,
+          modifier = Modifier.size(19.dp),
+        )
+      }
+    },
+    onClick = onClick,
+    modifier = Modifier.testTag(testTag),
+  )
 }

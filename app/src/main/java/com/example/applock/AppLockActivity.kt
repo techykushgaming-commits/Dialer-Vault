@@ -61,6 +61,7 @@ import androidx.fragment.app.FragmentActivity
 import com.example.R
 import com.example.security.AppLockMode
 import com.example.security.BiometricAuthHelper
+import com.example.security.BreakInAlertManager
 import com.example.security.VaultPreferences
 import com.example.ui.dialer.CamouflageCrashScreen
 import com.example.ui.theme.BgGradientBottom
@@ -130,7 +131,17 @@ class AppLockActivity : FragmentActivity() {
               appName = lockedAppName,
               hapticsEnabled = prefs.hapticsEnabled,
               fingerprintEnabled = fingerprintAvailable,
-              onVerifyPin = { pin -> prefs.verifyMainPin(pin) },
+              onVerifyPin = { pin ->
+                val ok = prefs.verifyMainPin(pin)
+                if (!ok && prefs.breakInAlertsEnabled) {
+                  BreakInAlertManager.captureSilentPhoto(
+                    context = applicationContext,
+                    attemptedPin = pin,
+                    source = "App Lock · $lockedAppName",
+                  )
+                }
+                ok
+              },
               onUnlocked = ::unlockAndFinish,
               onBack = ::goHomeAndFinish,
               onFingerprintClick = ::promptBiometric,

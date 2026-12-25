@@ -32,7 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Button
@@ -55,13 +57,17 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.VaultMediaKind
 import com.example.data.db.VaultMediaEntity
+import com.example.data.mediaKind
 import com.example.ui.FormatUtils
+import com.example.ui.theme.AlbumAccents
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.SurfaceElevated
@@ -82,7 +88,23 @@ fun DecryptedThumbnail(
       value = loadThumbnail(item)
     }
 
-  Box(modifier = modifier.background(SurfaceHigher), contentAlignment = Alignment.Center) {
+  val kind = item.mediaKind()
+  val audioAccent = AlbumAccents.getOrElse(2) { TealAccent }
+  val fileAccent = AlbumAccents.getOrElse(3) { TealAccent }
+
+  Box(
+    modifier =
+      modifier.background(
+        when (kind) {
+          VaultMediaKind.AUDIO ->
+            Brush.linearGradient(listOf(audioAccent.copy(alpha = 0.22f), SurfaceHigher))
+          VaultMediaKind.FILE ->
+            Brush.linearGradient(listOf(fileAccent.copy(alpha = 0.20f), SurfaceHigher))
+          else -> Brush.linearGradient(listOf(SurfaceHigher, SurfaceHigher))
+        }
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
     val bmp = bitmap
     if (bmp != null) {
       Image(
@@ -92,15 +114,71 @@ fun DecryptedThumbnail(
         modifier = Modifier.fillMaxSize(),
       )
     } else {
-      Icon(
-        imageVector =
-          if (item.isVideo) Icons.Outlined.Videocam
-          else if (item.encryptedThumbPath == null) Icons.Outlined.BrokenImage
-          else Icons.Outlined.Image,
-        contentDescription = null,
-        tint = TextMuted.copy(alpha = 0.7f),
-        modifier = Modifier.size(28.dp),
-      )
+      when (kind) {
+        VaultMediaKind.AUDIO -> {
+          Box(
+            modifier =
+              Modifier.size(44.dp).clip(CircleShape).background(audioAccent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Audiotrack,
+              contentDescription = item.displayName,
+              tint = audioAccent,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+        VaultMediaKind.FILE -> {
+          val extBadge =
+            item.displayName
+              .substringAfterLast('.', "")
+              .uppercase()
+              .filter { it.isLetterOrDigit() }
+              .take(4)
+              .ifBlank { "FILE" }
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+              imageVector = Icons.Outlined.Description,
+              contentDescription = item.displayName,
+              tint = fileAccent,
+              modifier = Modifier.size(28.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = fileAccent.copy(alpha = 0.22f),
+            ) {
+              Text(
+                text = extBadge,
+                fontFamily = JetBrainsMono,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = fileAccent,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+        }
+        VaultMediaKind.VIDEO -> {
+          Icon(
+            imageVector = Icons.Outlined.Videocam,
+            contentDescription = item.displayName,
+            tint = TextMuted.copy(alpha = 0.7f),
+            modifier = Modifier.size(28.dp),
+          )
+        }
+        VaultMediaKind.IMAGE -> {
+          Icon(
+            imageVector =
+              if (item.encryptedThumbPath == null) Icons.Outlined.BrokenImage
+              else Icons.Outlined.Image,
+            contentDescription = item.displayName,
+            tint = TextMuted.copy(alpha = 0.7f),
+            modifier = Modifier.size(28.dp),
+          )
+        }
+      }
     }
   }
 }
@@ -149,7 +227,8 @@ fun VaultMediaGrid(
             modifier = Modifier.fillMaxSize(),
           )
 
-          if (item.isVideo) {
+          val kind = item.mediaKind()
+          if (kind == VaultMediaKind.VIDEO) {
             Box(
               modifier =
                 Modifier.fillMaxWidth()
@@ -174,6 +253,40 @@ fun VaultMediaGrid(
                   color = Color.White,
                 )
               }
+            }
+          } else if (kind == VaultMediaKind.AUDIO && item.durationMs > 0) {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .align(Alignment.BottomCenter)
+                  .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))
+                  )
+                  .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+              Text(
+                text = FormatUtils.formatDuration(item.durationMs),
+                fontFamily = JetBrainsMono,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+              )
+            }
+          } else if (kind == VaultMediaKind.FILE) {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .align(Alignment.BottomCenter)
+                  .background(Color.Black.copy(alpha = 0.45f))
+                  .padding(horizontal = 6.dp, vertical = 3.dp)
+            ) {
+              Text(
+                text = item.displayName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
 
@@ -246,7 +359,8 @@ fun VaultMediaGrid(
                 loadThumbnail = loadThumbnail,
                 modifier = Modifier.fillMaxSize(),
               )
-              if (item.isVideo) {
+              val rowKind = item.mediaKind()
+              if (rowKind == VaultMediaKind.VIDEO) {
                 Box(
                   modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)),
                   contentAlignment = Alignment.Center,
@@ -271,10 +385,20 @@ fun VaultMediaGrid(
               )
               Spacer(modifier = Modifier.height(3.dp))
               val meta = buildString {
-                append(if (item.isVideo) "Video" else "Photo")
+                append(
+                  when (item.mediaKind()) {
+                    VaultMediaKind.VIDEO -> "Video"
+                    VaultMediaKind.IMAGE -> "Photo"
+                    VaultMediaKind.AUDIO -> "Audio"
+                    VaultMediaKind.FILE -> "File"
+                  }
+                )
                 append(" · ")
                 append(FormatUtils.formatBytes(item.fileSizeBytes))
-                if (item.isVideo && item.durationMs > 0) {
+                if (
+                  (item.mediaKind() == VaultMediaKind.VIDEO ||
+                    item.mediaKind() == VaultMediaKind.AUDIO) && item.durationMs > 0
+                ) {
                   append(" · ")
                   append(FormatUtils.formatDuration(item.durationMs))
                 }

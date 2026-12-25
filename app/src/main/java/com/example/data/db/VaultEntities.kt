@@ -48,6 +48,7 @@ data class VaultNoteEntity(
   val title: String,
   val content: String,
   val isPinned: Boolean = false,
+  val colorIndex: Int = 0,
   val updatedAt: Long = System.currentTimeMillis(),
 )
 

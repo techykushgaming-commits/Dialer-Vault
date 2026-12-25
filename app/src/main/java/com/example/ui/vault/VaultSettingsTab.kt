@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CameraFront
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dialpad
@@ -85,8 +87,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.graphics.Bitmap
 import com.example.DialerSecretCodeReceiver
 import com.example.R
+import com.example.data.db.VaultAlbumEntity
+import com.example.data.db.VaultMediaEntity
 import com.example.security.AppLockMode
 import com.example.security.AppThemeMode
 import com.example.security.DialerIconManager
@@ -106,6 +111,12 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun VaultSettingsTab(
   state: VaultUiState,
+  activeMedia: List<VaultMediaEntity>,
+  trashedMedia: List<VaultMediaEntity>,
+  albums: List<VaultAlbumEntity>,
+  loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
+  onDeleteForever: (List<VaultMediaEntity>) -> Unit,
+  onEmptyTrash: () -> Unit,
   onChangePin: (current: String, newPin: String) -> String?,
   onSetDecoyPin: (String) -> String?,
   onRemoveDecoyPin: (String) -> Unit,
@@ -118,6 +129,9 @@ fun VaultSettingsTab(
   onSetDialerTriggerMode: (DialerTriggerMode) -> Unit,
   onSetSecretDialerCode: (String) -> Unit,
   onToggleFacedownLock: (Boolean) -> Unit,
+  onToggleShakeToLock: (Boolean) -> Unit,
+  onToggleBreakInAlerts: (Boolean) -> Unit,
+  onBreakInAlertsChanged: () -> Unit,
   onToggleFingerprintUnlock: (Boolean) -> Unit,
   onSetThemeMode: (AppThemeMode) -> Unit,
   onSetAppLockMode: (AppLockMode) -> Unit,
@@ -137,7 +151,10 @@ fun VaultSettingsTab(
   var showDialerIconPage by remember { mutableStateOf(false) }
   var showAppLockPage by remember { mutableStateOf(false) }
   var showBackupPage by remember { mutableStateOf(false) }
+  var showStorageCleanerPage by remember { mutableStateOf(false) }
+  var showBreakInAlertsPage by remember { mutableStateOf(false) }
   var showAboutPage by remember { mutableStateOf(false) }
+  var showHealthDashboardPage by remember { mutableStateOf(false) }
   var activeDialerIcon by remember { mutableStateOf(DialerIconManager.getActiveIcon(context)) }
   var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
 
@@ -193,6 +210,19 @@ fun VaultSettingsTab(
     return
   }
 
+  if (showStorageCleanerPage) {
+    StorageCleanerScreen(
+      activeMedia = activeMedia,
+      trashedMedia = trashedMedia,
+      albums = albums,
+      loadThumbnail = loadThumbnail,
+      onDeleteForever = onDeleteForever,
+      onEmptyTrash = onEmptyTrash,
+      onBack = { showStorageCleanerPage = false },
+    )
+    return
+  }
+
   if (showDecoyPinsPage) {
     DecoyPinsScreen(
       decoyPins = state.decoyPins,
@@ -204,10 +234,35 @@ fun VaultSettingsTab(
     return
   }
 
+  if (showBreakInAlertsPage) {
+    BreakInAlertsScreen(
+      enabled = state.breakInAlertsEnabled,
+      onToggleEnabled = onToggleBreakInAlerts,
+      onAlertsChanged = onBreakInAlertsChanged,
+      onExternalLaunch = onExternalLaunch,
+      onBack = {
+        onBreakInAlertsChanged()
+        showBreakInAlertsPage = false
+      },
+    )
+    return
+  }
+
   if (showAboutPage) {
     AboutScreen(
       onExternalLaunch = onExternalLaunch,
       onBack = { showAboutPage = false },
+    )
+    return
+  }
+
+  if (showHealthDashboardPage) {
+    VaultHealthDashboardScreen(
+      state = state,
+      activeMedia = activeMedia,
+      trashedMedia = trashedMedia,
+      albums = albums,
+      onBack = { showHealthDashboardPage = false },
     )
     return
   }
@@ -297,6 +352,23 @@ fun VaultSettingsTab(
           testTag = "settings_app_lock",
         )
       }
+      item {
+        val alertSubtitle =
+          when {
+            !state.breakInAlertsEnabled -> stringResource(R.string.settings_break_in_alerts_off)
+            state.breakInAlertCount == 0 -> stringResource(R.string.settings_break_in_alerts_on_empty)
+            state.breakInAlertCount == 1 -> stringResource(R.string.settings_break_in_alerts_on_one)
+            else -> stringResource(R.string.settings_break_in_alerts_on_many, state.breakInAlertCount)
+          }
+        SettingsActionCard(
+          icon = Icons.Outlined.CameraFront,
+          iconTint = RoseDanger,
+          title = stringResource(R.string.settings_break_in_alerts),
+          subtitle = alertSubtitle,
+          onClick = { showBreakInAlertsPage = true },
+          testTag = "settings_break_in_alerts",
+        )
+      }
     }
 
     item {
@@ -331,6 +403,16 @@ fun VaultSettingsTab(
         checked = state.facedownLockEnabled,
         onCheckedChange = onToggleFacedownLock,
         testTag = "settings_toggle_facedown",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.Vibration,
+        title = stringResource(R.string.settings_shake_to_lock),
+        subtitle = stringResource(R.string.settings_shake_to_lock_desc),
+        checked = state.shakeToLockEnabled,
+        onCheckedChange = onToggleShakeToLock,
+        testTag = "settings_toggle_shake_lock",
       )
     }
     item {
@@ -450,6 +532,26 @@ fun VaultSettingsTab(
     item {
       Spacer(modifier = Modifier.height(4.dp))
       SectionHeader(stringResource(R.string.settings_section_storage))
+    }
+    item {
+      SettingsActionCard(
+        icon = Icons.Outlined.CleaningServices,
+        iconTint = TealAccent,
+        title = stringResource(R.string.settings_storage_cleaner),
+        subtitle = stringResource(R.string.settings_storage_cleaner_desc),
+        onClick = { showStorageCleanerPage = true },
+        testTag = "settings_storage_cleaner",
+      )
+    }
+    item {
+      SettingsActionCard(
+        icon = Icons.Outlined.AdminPanelSettings,
+        iconTint = SkyAccent,
+        title = "Vault Health & Security Stats",
+        subtitle = "Security score, intruder logs & content breakdown",
+        onClick = { showHealthDashboardPage = true },
+        testTag = "settings_health_dashboard",
+      )
     }
     if (!state.isDecoy) {
       item {

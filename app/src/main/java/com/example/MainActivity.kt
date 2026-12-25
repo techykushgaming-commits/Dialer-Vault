@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,7 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.applock.AppLockService
 import com.example.security.BiometricAuthHelper
 import com.example.security.FacedownLockDetector
+import com.example.security.ShakeToLockDetector
 import com.example.ui.AppScreen
 import com.example.ui.DialCallResult
 import com.example.ui.UiEvent
@@ -46,6 +48,8 @@ import kotlinx.coroutines.flow.collectLatest
 class MainActivity : FragmentActivity() {
   private val viewModel: VaultViewModel by viewModels()
   private var pendingCallNumber: String? = null
+  private var askedPhoneState: Boolean = false
+  private var pendingDeleteOriginalsCount: Int = 0
 
   private val callPermissionLauncher =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -86,37 +90,73 @@ class MainActivity : FragmentActivity() {
           }
         }
 
-        // Listen for face-down flip only while unlocked, enabled, and foregrounded
+        // Listen for face-down flip and quick shake only while unlocked, enabled, and foregrounded
         val lifecycleOwner = LocalLifecycleOwner.current
         val facedownDetector = remember {
           FacedownLockDetector(this@MainActivity) { viewModel.lockVault() }
         }
-        DisposableEffect(lifecycleOwner, state.screen, state.facedownLockEnabled) {
-          val shouldMonitor = state.screen is AppScreen.Vault && state.facedownLockEnabled
-          if (shouldMonitor && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            facedownDetector.start()
+        val shakeDetector = remember {
+          ShakeToLockDetector(this@MainActivity) { viewModel.lockVault() }
+        }
+        DisposableEffect(
+          lifecycleOwner,
+          state.screen,
+          state.facedownLockEnabled,
+          state.shakeToLockEnabled,
+        ) {
+          val unlocked = state.screen is AppScreen.Vault
+          val monitorFacedown = unlocked && state.facedownLockEnabled
+          val monitorShake = unlocked && state.shakeToLockEnabled
+          if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (monitorFacedown) facedownDetector.start()
+            if (monitorShake) shakeDetector.start()
           }
           val observer = LifecycleEventObserver { _, event ->
-            if (shouldMonitor && event == Lifecycle.Event.ON_RESUME) {
-              facedownDetector.start()
+            if (event == Lifecycle.Event.ON_RESUME) {
+              if (monitorFacedown) facedownDetector.start()
+              if (monitorShake) shakeDetector.start()
             } else if (event == Lifecycle.Event.ON_PAUSE) {
               facedownDetector.stop()
+              shakeDetector.stop()
             }
           }
           lifecycleOwner.lifecycle.addObserver(observer)
           onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             facedownDetector.stop()
+            shakeDetector.stop()
           }
         }
 
-        // Zero-permission Android Photo Picker for importing photos and videos
+        // Zero-permission document picker for importing photos/videos with deletable original URIs
         val mediaPickerLauncher =
           rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
+            contract = ActivityResultContracts.OpenMultipleDocuments()
           ) { uris ->
             if (uris.isNotEmpty()) {
               viewModel.importMedia(uris)
+            }
+          }
+
+        // System confirmation dialog to permanently remove original files from phone storage
+        val deleteOriginalsLauncher =
+          rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartIntentSenderForResult()
+          ) { result ->
+            val count = pendingDeleteOriginalsCount
+            pendingDeleteOriginalsCount = 0
+            if (result.resultCode == Activity.RESULT_OK) {
+              val msg =
+                if (count > 0) "Permanently removed $count original item(s) from device"
+                else "Permanently removed original item(s) from device"
+              Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            } else {
+              Toast.makeText(
+                  this@MainActivity,
+                  "Saved in vault. Originals were kept on device.",
+                  Toast.LENGTH_SHORT,
+                )
+                .show()
             }
           }
 
@@ -134,6 +174,13 @@ class MainActivity : FragmentActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                   }
                 startActivity(Intent.createChooser(shareIntent, "Share media"))
+              }
+              is UiEvent.RequestDeleteOriginals -> {
+                pendingDeleteOriginalsCount = event.count
+                viewModel.markExternalActivityLaunch()
+                deleteOriginalsLauncher.launch(
+                  IntentSenderRequest.Builder(event.intentSender).build()
+                )
               }
             }
           }
@@ -173,6 +220,7 @@ class MainActivity : FragmentActivity() {
                   onRefreshContacts = viewModel::refreshContacts,
                   onExternalLaunch = viewModel::markExternalActivityLaunch,
                   onFingerprintUnlock = ::promptFingerprintUnlock,
+                  onSelectSimSlot = viewModel::selectSimSlot,
                   onDismissRecovery = viewModel::dismissRecoveryDialog,
                   onVerifyAndResetPin = viewModel::verifyAndResetPin,
                 )
@@ -188,13 +236,13 @@ class MainActivity : FragmentActivity() {
                   loadThumbnail = viewModel::loadThumbnail,
                   loadFullImage = viewModel::loadFullImage,
                   prepareVideoPlayback = viewModel::prepareVideoPlayback,
+                  onSaveEditedPhoto = viewModel::saveEditedPhoto,
+                  onSaveTrimmedVideo = viewModel::saveTrimmedVideo,
                   onSelectTab = viewModel::selectVaultTab,
                   onLockVault = viewModel::lockVault,
-                  onImportClick = {
+                  onImportMimeTypes = { mimeTypes ->
                     viewModel.markExternalActivityLaunch()
-                    mediaPickerLauncher.launch(
-                      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                    )
+                    mediaPickerLauncher.launch(mimeTypes)
                   },
                   onSelectFilter = viewModel::selectMediaFilter,
                   onSelectSuperCategory = viewModel::selectSuperCategory,
@@ -250,6 +298,20 @@ class MainActivity : FragmentActivity() {
                       viewModel.setFacedownLockEnabled(enabled)
                     }
                   },
+                  onToggleShakeToLock = { enabled ->
+                    if (enabled && !shakeDetector.isAvailable()) {
+                      Toast.makeText(
+                          this@MainActivity,
+                          "Accelerometer sensor is not available on this device.",
+                          Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                    } else {
+                      viewModel.setShakeToLockEnabled(enabled)
+                    }
+                  },
+                  onToggleBreakInAlerts = viewModel::setBreakInAlertsEnabled,
+                  onBreakInAlertsChanged = viewModel::refreshBreakInAlertCount,
                   onToggleFingerprintUnlock = ::handleFingerprintToggle,
                   onSetThemeMode = viewModel::setThemeMode,
                   onSetAppLockMode = viewModel::setAppLockMode,
