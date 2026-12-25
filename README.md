@@ -24,21 +24,28 @@ This repository includes `.github/workflows/android-ci.yml`:
 
 ### Production Release Signing
 
-To produce release APKs that can update previous installs and Play Store AAB bundles on `v*` tags or manual runs, add these repository secrets under **Settings → Secrets and variables → Actions**:
+To produce production release APKs and AAB bundles that can update previous installs on `v*` tags, configure these repository secrets under **Settings → Secrets and variables → Actions**:
 
 | Secret | Description |
 | --- | --- |
-| `KEYSTORE_BASE64` | Base64-encoded upload keystore (`.jks`) containing key alias `upload` |
-| `STORE_PASSWORD` | Keystore password |
-| `KEY_PASSWORD` | Key password |
-| `KEY_ALIAS` | Optional keystore alias; defaults to `upload` |
+| `KEYSTORE_BASE64` | Base64-encoded upload keystore (`dialer-vault-signing.jks`) |
+| `STORE_PASSWORD` | Keystore password (`hkcArj0CpUmUlZHbOtKq7cgNOqMqu5oL`) |
+| `KEY_PASSWORD` | Key password (`hkcArj0CpUmUlZHbOtKq7cgNOqMqu5oL`) |
+| `KEY_ALIAS` | Key alias (`dialer-vault`; defaults to `dialer-vault`) |
 
-The signing keystore must be kept and reused for future releases so users can install updates over existing installs. Without these secrets, the workflow publishes a test APK signed with a temporary key; it cannot update APKs signed with a different key and must not be used for Play Store distribution.
+If signing secrets are missing, the release job will fail immediately rather than publishing an unsigned or test-signed build as a production release.
 
-Encode a keystore on macOS/Linux:
+To trigger a signed production release:
 
 ```bash
-base64 -w 0 my-upload-key.jks
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Encode your `.jks` keystore to base64 on macOS/Linux:
+
+```bash
+base64 -w 0 dialer-vault-signing.jks
 ```
 
 ## Local Build
