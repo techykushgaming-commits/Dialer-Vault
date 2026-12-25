@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_dialer_vault_logo"
+        android:drawable="@drawable/dialer_icon_green_1798190106437"
         android:gravity="center" />
 </layer-list>

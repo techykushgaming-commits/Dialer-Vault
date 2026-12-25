@@ -88,6 +88,7 @@ import com.example.DialerSecretCodeReceiver
 import com.example.R
 import com.example.security.AppLockMode
 import com.example.security.AppThemeMode
+import com.example.security.DialerIconManager
 import com.example.security.DialerTriggerMode
 import com.example.security.VaultDeviceAdminReceiver
 import com.example.ui.VaultUiState
@@ -132,14 +133,17 @@ fun VaultSettingsTab(
   var showQuestionDialog by remember { mutableStateOf(false) }
   var showTriggerDialog by remember { mutableStateOf(false) }
   var showThemePage by remember { mutableStateOf(false) }
+  var showDialerIconPage by remember { mutableStateOf(false) }
   var showAppLockPage by remember { mutableStateOf(false) }
   var showBackupPage by remember { mutableStateOf(false) }
+  var activeDialerIcon by remember { mutableStateOf(DialerIconManager.getActiveIcon(context)) }
   var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         isDeviceAdminActive = VaultDeviceAdminReceiver.isActive(context)
+        activeDialerIcon = DialerIconManager.getActiveIcon(context)
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -151,6 +155,16 @@ fun VaultSettingsTab(
       selectedMode = state.themeMode,
       onSelectMode = onSetThemeMode,
       onBack = { showThemePage = false },
+    )
+    return
+  }
+
+  if (showDialerIconPage) {
+    DialerIconScreen(
+      onBack = {
+        activeDialerIcon = DialerIconManager.getActiveIcon(context)
+        showDialerIconPage = false
+      }
     )
     return
   }
@@ -387,6 +401,40 @@ fun VaultSettingsTab(
         onClick = { showThemePage = true },
         testTag = "settings_theme_mode",
       )
+    }
+    item {
+      Surface(
+        onClick = { showDialerIconPage = true },
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceElevated,
+        border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().testTag("settings_dialer_icon"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          DialerIconArtwork(option = activeDialerIcon, size = 40.dp)
+          Spacer(modifier = Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.settings_dialer_icon),
+              style = MaterialTheme.typography.titleSmall,
+              color = TextPrimary,
+            )
+            Text(
+              text = activeDialerIcon.label,
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextMuted,
+            )
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = TextMuted,
+          )
+        }
+      }
     }
 
     item {

@@ -265,6 +265,10 @@ class VaultPreferences(context: Context) {
     get() = prefs.getStringSet(KEY_LOCKED_APP_PACKAGES, emptySet())?.toSet() ?: emptySet()
     set(value) = prefs.edit().putStringSet(KEY_LOCKED_APP_PACKAGES, HashSet(value)).apply()
 
+  var selectedDialerIconKey: String
+    get() = prefs.getString(KEY_DIALER_ICON, DialerIconManager.DEFAULT_KEY) ?: DialerIconManager.DEFAULT_KEY
+    set(value) = prefs.edit().putString(KEY_DIALER_ICON, value).apply()
+
   fun getAlbumCovers(): Map<Long, String> {
     val raw = prefs.getString(KEY_ALBUM_COVERS_JSON, null) ?: return emptyMap()
     return try {
@@ -317,6 +321,7 @@ class VaultPreferences(context: Context) {
     private const val KEY_APP_LOCK_MODE = "app_lock_mode"
     private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
     private const val KEY_LOCKED_APP_PACKAGES = "locked_app_packages"
+    private const val KEY_DIALER_ICON = "dialer_icon_key"
     private const val KEY_ALBUM_COVERS_JSON = "album_covers_json"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
   }

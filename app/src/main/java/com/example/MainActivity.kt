@@ -1,10 +1,13 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,6 +45,20 @@ import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : FragmentActivity() {
   private val viewModel: VaultViewModel by viewModels()
+  private var pendingCallNumber: String? = null
+
+  private val callPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      val number = pendingCallNumber
+      pendingCallNumber = null
+      if (!number.isNullOrBlank()) {
+        if (granted) {
+          startDirectCall(number)
+        } else {
+          openSystemDialer(number)
+        }
+      }
+    }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -321,12 +338,47 @@ class MainActivity : FragmentActivity() {
   }
 
   private fun launchSystemDialer(number: String) {
+    val trimmed = number.trim()
+    if (trimmed.isEmpty()) return
+
+    // Local device MMI codes (e.g. *#06# or *#*#...#*#*) are handled only by the system Phone app
+    if (isLocalMmiCode(trimmed)) {
+      openSystemDialer(trimmed)
+      return
+    }
+
+    val hasCallPermission =
+      ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
+        PackageManager.PERMISSION_GRANTED
+    if (hasCallPermission) {
+      startDirectCall(trimmed)
+    } else {
+      pendingCallNumber = trimmed
+      viewModel.markExternalActivityLaunch()
+      callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+    }
+  }
+
+  private fun startDirectCall(number: String) {
     try {
       viewModel.markExternalActivityLaunch()
-      val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(number)}"))
-      startActivity(intent)
+      val uri = Uri.parse("tel:${Uri.encode(number, "*+")}")
+      startActivity(Intent(Intent.ACTION_CALL, uri))
+    } catch (_: Exception) {
+      openSystemDialer(number)
+    }
+  }
+
+  private fun openSystemDialer(number: String) {
+    try {
+      viewModel.markExternalActivityLaunch()
+      val uri = Uri.parse("tel:${Uri.encode(number, "*+")}")
+      startActivity(Intent(Intent.ACTION_DIAL, uri))
     } catch (_: Exception) {
       Toast.makeText(this, "No phone app available", Toast.LENGTH_SHORT).show()
     }
   }
+
+  private fun isLocalMmiCode(code: String): Boolean =
+    code == "*#06#" || (code.startsWith("*#*#") && code.endsWith("#*#*"))
 }

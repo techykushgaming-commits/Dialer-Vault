@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -11,6 +12,9 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -38,12 +42,147 @@
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:theme="@style/Theme.MyApplication"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity-alias
+            android:name=".LauncherClassic"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSageRibbon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_sage_ribbon"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_sage_ribbon_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBrightPhone"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_bright_phone"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_bright_phone_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPixelBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_pixel_blue"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_pixel_blue_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSkyMinimal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_sky_minimal"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_sky_minimal_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSlateKeypad"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_slate_keypad"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_slate_keypad_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOceanTeal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_ocean_teal"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_ocean_teal_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherCoralRose"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_coral_rose"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_coral_rose_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAmberGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_amber_gold"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_amber_gold_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherIndigoPro"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_dialer_indigo_pro"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_dialer_indigo_pro_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

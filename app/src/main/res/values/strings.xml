@@ -186,6 +186,14 @@
     <string name="theme_mode_light_desc">Always use the bright daylight appearance</string>
     <string name="theme_mode_system">System default</string>
     <string name="theme_mode_system_desc">Automatically match your phone\'s display setting</string>
+    <string name="settings_dialer_icon">Dialer Icon</string>
+    <string name="dialer_icon_screen_title">Dialer Icon</string>
+    <string name="dialer_icon_current_label">Current icon</string>
+    <string name="dialer_icon_choose_header">Choose an icon</string>
+    <string name="dialer_icon_apply">Apply icon</string>
+    <string name="dialer_icon_applied">Applied</string>
+    <string name="dialer_icon_updated_toast">Icon updated to %1$s. Your home screen may take a moment to refresh.</string>
+    <string name="dialer_icon_refresh_note">Some phone launchers take a few seconds to update the home screen icon or briefly close the app when switching.</string>
     <string name="settings_lock_mode">Lock mode</string>
     <string name="lock_mode_screen_title">Select App Lock mode</string>
     <string name="lock_mode_basic_title">Basic App Lock</string>
