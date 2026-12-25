@@ -136,6 +136,14 @@ class VaultPreferences(context: Context) {
     get() = AppLockMode.fromStorage(prefs.getString(KEY_APP_LOCK_MODE, null))
     set(value) = prefs.edit().putString(KEY_APP_LOCK_MODE, value.storageValue).apply()
 
+  var appLockEnabled: Boolean
+    get() = prefs.getBoolean(KEY_APP_LOCK_ENABLED, false)
+    set(value) = prefs.edit().putBoolean(KEY_APP_LOCK_ENABLED, value).apply()
+
+  var lockedAppPackages: Set<String>
+    get() = prefs.getStringSet(KEY_LOCKED_APP_PACKAGES, emptySet())?.toSet() ?: emptySet()
+    set(value) = prefs.edit().putStringSet(KEY_LOCKED_APP_PACKAGES, HashSet(value)).apply()
+
   var wrappedDekBase64: String?
     get() = prefs.getString(KEY_WRAPPED_DEK, null)
     set(value) {
@@ -159,6 +167,8 @@ class VaultPreferences(context: Context) {
     private const val KEY_FINGERPRINT_UNLOCK = "fingerprint_unlock_enabled"
     private const val KEY_THEME_MODE = "app_theme_mode"
     private const val KEY_APP_LOCK_MODE = "app_lock_mode"
+    private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+    private const val KEY_LOCKED_APP_PACKAGES = "locked_app_packages"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
   }
 }

@@ -28,15 +28,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.security.AppLockMode
+import com.example.applock.AppLockService
 import com.example.security.BiometricAuthHelper
 import com.example.security.FacedownLockDetector
 import com.example.ui.AppScreen
 import com.example.ui.DialCallResult
-import com.example.ui.SetupStage
 import com.example.ui.UiEvent
 import com.example.ui.VaultViewModel
-import com.example.ui.dialer.CamouflageCrashScreen
 import com.example.ui.dialer.DialerScreen
 import com.example.ui.theme.DialerVaultTheme
 import com.example.ui.vault.VaultScaffold
@@ -48,6 +46,7 @@ class MainActivity : FragmentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    AppLockService.startIfNeeded(this)
 
     setContent {
       val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,18 +132,7 @@ class MainActivity : FragmentActivity() {
           ) { screen ->
             when (screen) {
               AppScreen.Dialer -> {
-                val showCamouflage =
-                  state.setupStage == SetupStage.NONE &&
-                    state.appLockMode == AppLockMode.CAMOUFLAGE &&
-                    !state.camouflageDismissed
-                if (showCamouflage) {
-                  CamouflageCrashScreen(
-                    hapticsEnabled = state.hapticsEnabled,
-                    onFakeCrashExit = { finishAndRemoveTask() },
-                    onRevealDialer = viewModel::dismissCamouflage,
-                  )
-                } else {
-                  DialerScreen(
+                DialerScreen(
                   state = state,
                   dialHistory = dialHistory,
                   contacts = contacts,
@@ -169,9 +157,8 @@ class MainActivity : FragmentActivity() {
                   onExternalLaunch = viewModel::markExternalActivityLaunch,
                   onFingerprintUnlock = ::promptFingerprintUnlock,
                   onDismissRecovery = viewModel::dismissRecoveryDialog,
-                    onVerifyAndResetPin = viewModel::verifyAndResetPin,
-                  )
-                }
+                  onVerifyAndResetPin = viewModel::verifyAndResetPin,
+                )
               }
               is AppScreen.Vault -> {
                 VaultScaffold(
@@ -247,6 +234,24 @@ class MainActivity : FragmentActivity() {
                   onToggleFingerprintUnlock = ::handleFingerprintToggle,
                   onSetThemeMode = viewModel::setThemeMode,
                   onSetAppLockMode = viewModel::setAppLockMode,
+                  onSetAppLockEnabled = { enabled ->
+                    if (enabled && !AppLockService.hasUsageAccess(this@MainActivity)) {
+                      Toast.makeText(
+                          this@MainActivity,
+                          getString(R.string.app_lock_usage_required_toast),
+                          Toast.LENGTH_LONG,
+                        )
+                        .show()
+                    } else {
+                      viewModel.setAppLockEnabled(enabled)
+                      if (enabled) {
+                        AppLockService.startIfNeeded(this@MainActivity)
+                      } else {
+                        AppLockService.stop(this@MainActivity)
+                      }
+                    }
+                  },
+                  onToggleLockedApp = viewModel::toggleLockedApp,
                   onExternalLaunch = viewModel::markExternalActivityLaunch,
                 )
               }

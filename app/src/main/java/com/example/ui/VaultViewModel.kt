@@ -102,7 +102,8 @@ data class VaultUiState(
   val fingerprintUnlockEnabled: Boolean = false,
   val themeMode: AppThemeMode = AppThemeMode.DARK,
   val appLockMode: AppLockMode = AppLockMode.BASIC,
-  val camouflageDismissed: Boolean = false,
+  val appLockEnabled: Boolean = false,
+  val lockedAppPackages: Set<String> = emptySet(),
   val hasDecoyPin: Boolean = false,
   val securityQuestion: String? = null,
 ) {
@@ -147,6 +148,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         fingerprintUnlockEnabled = prefs.fingerprintUnlockEnabled,
         themeMode = prefs.themeMode,
         appLockMode = prefs.appLockMode,
+        appLockEnabled = prefs.appLockEnabled,
+        lockedAppPackages = prefs.lockedAppPackages,
         hasDecoyPin = prefs.hasDecoyPin(),
         securityQuestion = prefs.getSecurityQuestion(),
       )
@@ -376,13 +379,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         editingNote = null,
         isCreatingNote = false,
         showPostSetupRecoveryPrompt = false,
-        camouflageDismissed = false,
       )
     }
-  }
-
-  fun dismissCamouflage() {
-    _uiState.update { it.copy(camouflageDismissed = true) }
   }
 
   fun dismissRecoveryDialog() {
@@ -799,7 +797,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAppLockMode(mode: AppLockMode) {
     prefs.appLockMode = mode
-    _uiState.update { it.copy(appLockMode = mode, camouflageDismissed = true) }
+    _uiState.update { it.copy(appLockMode = mode) }
+  }
+
+  fun setAppLockEnabled(enabled: Boolean) {
+    prefs.appLockEnabled = enabled
+    _uiState.update { it.copy(appLockEnabled = enabled) }
+  }
+
+  fun toggleLockedApp(packageName: String) {
+    val updated = prefs.lockedAppPackages.toMutableSet()
+    if (!updated.add(packageName)) {
+      updated.remove(packageName)
+    }
+    prefs.lockedAppPackages = updated
+    _uiState.update { it.copy(lockedAppPackages = updated) }
   }
 
   private fun isValidPin(input: String): Boolean =

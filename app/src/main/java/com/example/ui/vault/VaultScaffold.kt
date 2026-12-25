@@ -129,6 +129,8 @@ fun VaultScaffold(
   onToggleFingerprintUnlock: (Boolean) -> Unit,
   onSetThemeMode: (AppThemeMode) -> Unit,
   onSetAppLockMode: (AppLockMode) -> Unit,
+  onSetAppLockEnabled: (Boolean) -> Unit,
+  onToggleLockedApp: (String) -> Unit,
   onExternalLaunch: () -> Unit,
 ) {
   var showCreateCategoryDialog by remember { mutableStateOf(false) }
@@ -351,6 +353,8 @@ fun VaultScaffold(
                     onToggleFingerprintUnlock = onToggleFingerprintUnlock,
                     onSetThemeMode = onSetThemeMode,
                     onSetAppLockMode = onSetAppLockMode,
+                    onSetAppLockEnabled = onSetAppLockEnabled,
+                    onToggleLockedApp = onToggleLockedApp,
                     onExternalLaunch = onExternalLaunch,
                     onLockNow = onLockVault,
                   )

@@ -46,6 +46,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun CamouflageCrashScreen(
   hapticsEnabled: Boolean,
+  dialogTitle: String = stringResource(R.string.camouflage_dialog_title),
   onFakeCrashExit: () -> Unit,
   onRevealDialer: () -> Unit,
 ) {
@@ -74,7 +75,7 @@ fun CamouflageCrashScreen(
     ) {
       Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
         Text(
-          text = stringResource(R.string.camouflage_dialog_title),
+          text = dialogTitle,
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
           color = TextPrimary,
         )

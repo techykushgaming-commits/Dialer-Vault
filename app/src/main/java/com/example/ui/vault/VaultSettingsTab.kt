@@ -117,6 +117,8 @@ fun VaultSettingsTab(
   onToggleFingerprintUnlock: (Boolean) -> Unit,
   onSetThemeMode: (AppThemeMode) -> Unit,
   onSetAppLockMode: (AppLockMode) -> Unit,
+  onSetAppLockEnabled: (Boolean) -> Unit,
+  onToggleLockedApp: (String) -> Unit,
   onExternalLaunch: () -> Unit,
   onLockNow: () -> Unit,
 ) {
@@ -128,7 +130,7 @@ fun VaultSettingsTab(
   var showQuestionDialog by remember { mutableStateOf(false) }
   var showTriggerDialog by remember { mutableStateOf(false) }
   var showThemePage by remember { mutableStateOf(false) }
-  var showLockModePage by remember { mutableStateOf(false) }
+  var showAppLockPage by remember { mutableStateOf(false) }
   var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
 
   DisposableEffect(lifecycleOwner) {
@@ -150,11 +152,16 @@ fun VaultSettingsTab(
     return
   }
 
-  if (showLockModePage) {
-    LockModeScreen(
-      selectedMode = state.appLockMode,
-      onSelectMode = onSetAppLockMode,
-      onBack = { showLockModePage = false },
+  if (showAppLockPage) {
+    AppLockScreen(
+      appLockEnabled = state.appLockEnabled,
+      appLockMode = state.appLockMode,
+      lockedPackages = state.lockedAppPackages,
+      onSetAppLockEnabled = onSetAppLockEnabled,
+      onSetAppLockMode = onSetAppLockMode,
+      onToggleLockedApp = onToggleLockedApp,
+      onExternalLaunch = onExternalLaunch,
+      onBack = { showAppLockPage = false },
     )
     return
   }
@@ -219,18 +226,25 @@ fun VaultSettingsTab(
         )
       }
       item {
+        val modeLabel =
+          if (state.appLockMode == AppLockMode.CAMOUFLAGE) {
+            stringResource(R.string.lock_mode_camouflage_title)
+          } else {
+            stringResource(R.string.lock_mode_basic_title)
+          }
+        val appLockSubtitle =
+          if (!state.appLockEnabled) {
+            "Off · $modeLabel"
+          } else {
+            "Active · ${state.lockedAppPackages.size} locked · $modeLabel"
+          }
         SettingsActionCard(
           icon = Icons.Outlined.PhonelinkLock,
           iconTint = SkyAccent,
-          title = stringResource(R.string.settings_lock_mode),
-          subtitle =
-            if (state.appLockMode == AppLockMode.CAMOUFLAGE) {
-              stringResource(R.string.lock_mode_camouflage_title)
-            } else {
-              stringResource(R.string.lock_mode_basic_title)
-            },
-          onClick = { showLockModePage = true },
-          testTag = "settings_lock_mode",
+          title = stringResource(R.string.settings_app_lock),
+          subtitle = appLockSubtitle,
+          onClick = { showAppLockPage = true },
+          testTag = "settings_app_lock",
         )
       }
     }
