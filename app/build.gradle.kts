@@ -26,13 +26,13 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
+      val customKeystore = file("${rootDir}/dialer-vault-signing.jks")
       val defaultKeystore = file("${rootDir}/debug.keystore")
-      val customPath = System.getenv("KEYSTORE_PATH")
-      val store = if (!customPath.isNullOrBlank() && file(customPath).exists()) file(customPath) else defaultKeystore
+      val store = if (customKeystore.exists()) customKeystore else defaultKeystore
       storeFile = store
-      storePassword = System.getenv("STORE_PASSWORD") ?: "android"
-      keyAlias = System.getenv("KEY_ALIAS") ?: "androiddebugkey"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: "android"
+      storePassword = if (customKeystore.exists()) "hkcArj0CpUmUlZHbOtKq7cgNOqMqu5oL" else (System.getenv("STORE_PASSWORD") ?: "android")
+      keyAlias = if (customKeystore.exists()) "dialer-vault" else (System.getenv("KEY_ALIAS") ?: "androiddebugkey")
+      keyPassword = if (customKeystore.exists()) "hkcArj0CpUmUlZHbOtKq7cgNOqMqu5oL" else (System.getenv("KEY_PASSWORD") ?: "android")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
