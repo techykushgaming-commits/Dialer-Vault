@@ -43,12 +43,14 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CallMade
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -98,6 +100,7 @@ import com.example.ui.DialerTab
 import com.example.ui.FormatUtils
 import com.example.ui.SetupStage
 import com.example.ui.VaultUiState
+import com.example.ui.vault.AboutScreen
 import com.example.ui.theme.BgGradientBottom
 import com.example.ui.theme.BgGradientTop
 import com.example.ui.theme.DialerBg
@@ -189,7 +192,7 @@ fun DialerScreen(
               contentDescription = stringResource(R.string.tab_favorites),
             )
           },
-          label = { Text(stringResource(R.string.tab_favorites)) },
+          label = { Text(stringResource(R.string.tab_favorites), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           colors = dialerNavColors(),
           modifier = Modifier.testTag("dialer_tab_favorites"),
         )
@@ -204,7 +207,7 @@ fun DialerScreen(
               contentDescription = stringResource(R.string.tab_recents),
             )
           },
-          label = { Text(stringResource(R.string.tab_recents)) },
+          label = { Text(stringResource(R.string.tab_recents), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           colors = dialerNavColors(),
           modifier = Modifier.testTag("dialer_tab_recents"),
         )
@@ -219,7 +222,7 @@ fun DialerScreen(
               contentDescription = stringResource(R.string.tab_contacts),
             )
           },
-          label = { Text(stringResource(R.string.tab_contacts)) },
+          label = { Text(stringResource(R.string.tab_contacts), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           colors = dialerNavColors(),
           modifier = Modifier.testTag("dialer_tab_contacts"),
         )
@@ -234,9 +237,24 @@ fun DialerScreen(
               contentDescription = stringResource(R.string.tab_keypad),
             )
           },
-          label = { Text(stringResource(R.string.tab_keypad)) },
+          label = { Text(stringResource(R.string.tab_keypad), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           colors = dialerNavColors(),
           modifier = Modifier.testTag("dialer_tab_keypad"),
+        )
+        NavigationBarItem(
+          selected = state.dialerTab == DialerTab.ABOUT,
+          onClick = { onTabSelected(DialerTab.ABOUT) },
+          icon = {
+            Icon(
+              imageVector =
+                if (state.dialerTab == DialerTab.ABOUT) Icons.Filled.Info
+                else Icons.Outlined.Info,
+              contentDescription = stringResource(R.string.tab_about),
+            )
+          },
+          label = { Text(stringResource(R.string.tab_about), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          colors = dialerNavColors(),
+          modifier = Modifier.testTag("dialer_tab_about"),
         )
       }
     },
@@ -289,6 +307,12 @@ fun DialerScreen(
                 starredContacts = remember(contacts) { contacts.filter { it.isStarred } },
                 onCallNumber = onDirectCall,
                 onLoadToKeypad = onRedialNumber,
+              )
+            DialerTab.ABOUT ->
+              AboutScreen(
+                onExternalLaunch = onExternalLaunch,
+                onBack = { onTabSelected(DialerTab.KEYPAD) },
+                showBackButton = false,
               )
           }
         }

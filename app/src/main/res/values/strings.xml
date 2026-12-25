@@ -6,6 +6,7 @@
     <string name="tab_recents">Recents</string>
     <string name="tab_contacts">Contacts</string>
     <string name="tab_keypad">Keypad</string>
+    <string name="tab_about">About</string>
     <string name="contacts_search_hint">Search contacts</string>
     <string name="contacts_permission_title">Access your contacts</string>
     <string name="contacts_permission_body">Allow contact access to view and dial your saved phone contacts right from the dialer.</string>
@@ -269,6 +270,30 @@
     <string name="backup_structure_note">Preserves every group, category, color, photo, video, note, Trash status, and Main/Decoy vault separation. Duplicate items are skipped automatically on restore.</string>
     <string name="settings_section_storage">On-Device Storage</string>
     <string name="settings_storage_note">All hidden files are encrypted with AES-256-GCM using a key stored in Android Keystore. Nothing is uploaded to the cloud.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_desc">App version, feedback &amp; build info</string>
+    <string name="about_title">About</string>
+    <string name="about_app_version">App version : 4.6.1</string>
+    <string name="about_love_title">Love this application?</string>
+    <string name="about_love_body">Do you have a few seconds to rate 5 star this app? We want to hear your opinion. Thanks!</string>
+    <string name="about_feedback_action">FEEDBACK</string>
+    <string name="about_rate_action">RATE 5 STAR</string>
+    <string name="about_recommend_title">Recommend to friends</string>
+    <string name="about_recommend_body">If you have a minute, can you please help us to spread in the world about this application.</string>
+    <string name="about_recommend_share_text">Check out Dialer — a fast, clean phone dialer app.</string>
+    <string name="about_build_version_label">Build Version</string>
+    <string name="about_build_version_value">V6.0.0.153</string>
+    <string name="about_feedback_dialog_title">Send Feedback</string>
+    <string name="about_feedback_dialog_subtitle">Share what you like or what could be better.</string>
+    <string name="about_feedback_hint">Write your feedback…</string>
+    <string name="about_feedback_send">Send</string>
+    <string name="about_feedback_sent_toast">Thanks for your feedback!</string>
+    <string name="about_rate_dialog_title">Rate 5 Star</string>
+    <string name="about_rate_dialog_subtitle">Slide across or tap the stars below.</string>
+    <string name="about_rate_prompt_zero">Slide or tap to rate</string>
+    <string name="about_rate_prompt_five">5 / 5 ★ Amazing!</string>
+    <string name="about_rate_submit">Submit</string>
+    <string name="about_rate_sent_toast">Thanks for the %1$d-star rating!</string>
     <string name="settings_lock_now">Lock vault &amp; return to dialer</string>
 
     <!-- Common -->

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LockClock
@@ -136,6 +137,7 @@ fun VaultSettingsTab(
   var showDialerIconPage by remember { mutableStateOf(false) }
   var showAppLockPage by remember { mutableStateOf(false) }
   var showBackupPage by remember { mutableStateOf(false) }
+  var showAboutPage by remember { mutableStateOf(false) }
   var activeDialerIcon by remember { mutableStateOf(DialerIconManager.getActiveIcon(context)) }
   var isDeviceAdminActive by remember { mutableStateOf(VaultDeviceAdminReceiver.isActive(context)) }
 
@@ -198,6 +200,14 @@ fun VaultSettingsTab(
       onRemoveDecoyPin = onRemoveDecoyPin,
       onClearAllDecoyPins = onClearDecoyPin,
       onBack = { showDecoyPinsPage = false },
+    )
+    return
+  }
+
+  if (showAboutPage) {
+    AboutScreen(
+      onExternalLaunch = onExternalLaunch,
+      onBack = { showAboutPage = false },
     )
     return
   }
@@ -475,6 +485,17 @@ fun VaultSettingsTab(
           )
         }
       }
+    }
+
+    item {
+      SettingsActionCard(
+        icon = Icons.Outlined.Info,
+        iconTint = TealAccent,
+        title = stringResource(R.string.settings_about),
+        subtitle = stringResource(R.string.settings_about_desc),
+        onClick = { showAboutPage = true },
+        testTag = "settings_about",
+      )
     }
 
     item {

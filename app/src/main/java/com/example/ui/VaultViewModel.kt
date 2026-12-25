@@ -40,6 +40,7 @@ enum class DialerTab {
   RECENTS,
   CONTACTS,
   KEYPAD,
+  ABOUT,
 }
 
 enum class VaultTab {
