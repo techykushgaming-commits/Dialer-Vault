@@ -3,9 +3,19 @@ package com.example.data.db
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+@Entity(tableName = "vault_super_categories")
+data class VaultSuperCategoryEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val name: String,
+  val vaultScope: String,
+  val accentIndex: Int = 0,
+  val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "vault_albums")
 data class VaultAlbumEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val superCategoryId: Long? = null,
   val name: String,
   val vaultScope: String,
   val accentIndex: Int = 0,

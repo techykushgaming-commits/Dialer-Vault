@@ -48,9 +48,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.VideoPlaybackSource
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultNoteEntity
+import com.example.data.db.VaultSuperCategoryEntity
 import com.example.ui.MediaFilter
 import com.example.ui.VaultTab
 import com.example.ui.VaultUiState
@@ -58,24 +60,34 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import java.io.File
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 @Composable
 fun VaultScaffold(
   state: VaultUiState,
+  superCategories: List<VaultSuperCategoryEntity>,
   albums: List<VaultAlbumEntity>,
   activeMedia: List<VaultMediaEntity>,
   trashedMedia: List<VaultMediaEntity>,
   notes: List<VaultNoteEntity>,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
-  decryptVideo: suspend (VaultMediaEntity) -> File?,
+  prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onSelectTab: (VaultTab) -> Unit,
   onLockVault: () -> Unit,
   onImportClick: () -> Unit,
   onSelectFilter: (MediaFilter) -> Unit,
-  onSelectAlbum: (Long?) -> Unit,
-  onCreateAlbum: (String) -> Unit,
+  onSelectSuperCategory: (Long?) -> Unit,
+  onCreateSuperCategory: (String) -> Unit,
+  onRenameSuperCategory: (Long, String) -> Unit,
+  onDeleteSuperCategory: (Long) -> Unit,
+  onOpenCategory: (Long?) -> Unit,
+  onCreateAlbum: (String, Long?) -> Unit,
+  onRenameAlbum: (Long, String) -> Unit,
+  onMoveAlbumToSuperCategory: (Long, Long?) -> Unit,
   onDeleteAlbum: (Long) -> Unit,
   onToggleGridView: () -> Unit,
   onOpenMedia: (Long, Boolean) -> Unit,
@@ -105,13 +117,14 @@ fun VaultScaffold(
   onToggleAutoLock: (Boolean) -> Unit,
   onToggleHaptics: (Boolean) -> Unit,
 ) {
+  var showCreateCategoryDialog by remember { mutableStateOf(false) }
+
   BackHandler(enabled = state.activeViewerMediaId == null && !state.isCreatingNote && state.editingNote == null) {
-    if (state.selectedMediaIds.isNotEmpty()) {
-      onClearSelection()
-    } else if (state.vaultTab != VaultTab.VAULT) {
-      onSelectTab(VaultTab.VAULT)
-    } else {
-      onLockVault()
+    when {
+      state.selectedMediaIds.isNotEmpty() -> onClearSelection()
+      state.vaultTab == VaultTab.VAULT && state.openedCategoryId != null -> onOpenCategory(null)
+      state.vaultTab != VaultTab.VAULT -> onSelectTab(VaultTab.VAULT)
+      else -> onLockVault()
     }
   }
 
@@ -168,23 +181,35 @@ fun VaultScaffold(
       },
       floatingActionButton = {
         if (showFab) {
+          val insideCategory = state.vaultTab == VaultTab.VAULT && state.openedCategoryId != null
           FloatingActionButton(
             onClick = {
-              if (state.vaultTab == VaultTab.VAULT) onImportClick() else onStartNewNote()
+              when {
+                insideCategory -> onImportClick()
+                state.vaultTab == VaultTab.VAULT -> showCreateCategoryDialog = true
+                else -> onStartNewNote()
+              }
             },
             containerColor = TealAccent,
             contentColor = Color(0xFF04221E),
             shape = RoundedCornerShape(18.dp),
             modifier =
               Modifier.testTag(
-                if (state.vaultTab == VaultTab.VAULT) "fab_import_media" else "fab_new_note"
+                when {
+                  insideCategory -> "fab_import_media"
+                  state.vaultTab == VaultTab.VAULT -> "fab_new_category"
+                  else -> "fab_new_note"
+                }
               ),
           ) {
             Icon(
               imageVector = Icons.Filled.Add,
               contentDescription =
-                if (state.vaultTab == VaultTab.VAULT) stringResource(R.string.vault_import_cd)
-                else stringResource(R.string.notes_new_cd),
+                when {
+                  insideCategory -> stringResource(R.string.vault_import_cd)
+                  state.vaultTab == VaultTab.VAULT -> stringResource(R.string.album_new)
+                  else -> stringResource(R.string.notes_new_cd)
+                },
             )
           }
         }
@@ -256,14 +281,21 @@ fun VaultScaffold(
                 VaultTab.VAULT ->
                   VaultHomeTab(
                     state = state,
+                    superCategories = superCategories,
                     albums = albums,
                     allMedia = activeMedia,
                     loadThumbnail = loadThumbnail,
                     onLockVault = onLockVault,
                     onImportClick = onImportClick,
                     onSelectFilter = onSelectFilter,
-                    onSelectAlbum = onSelectAlbum,
+                    onSelectSuperCategory = onSelectSuperCategory,
+                    onCreateSuperCategory = onCreateSuperCategory,
+                    onRenameSuperCategory = onRenameSuperCategory,
+                    onDeleteSuperCategory = onDeleteSuperCategory,
+                    onOpenCategory = onOpenCategory,
                     onCreateAlbum = onCreateAlbum,
+                    onRenameAlbum = onRenameAlbum,
+                    onMoveAlbumToSuperCategory = onMoveAlbumToSuperCategory,
                     onDeleteAlbum = onDeleteAlbum,
                     onToggleGridView = onToggleGridView,
                     onOpenMedia = { onOpenMedia(it.id, false) },
@@ -271,6 +303,9 @@ fun VaultScaffold(
                     onClearSelection = onClearSelection,
                     onMoveSelected = onMoveSelected,
                     onTrashSelected = onTrashSelected,
+                    showCreateCategoryDialog = showCreateCategoryDialog,
+                    onDismissCreateCategoryDialog = { showCreateCategoryDialog = false },
+                    onRequestCreateCategory = { showCreateCategoryDialog = true },
                   )
                 VaultTab.NOTES ->
                   VaultNotesTab(
@@ -317,17 +352,25 @@ fun VaultScaffold(
       }
     }
 
-    // Full-screen media viewer overlay
+    // Full-screen media viewer overlay scoped to the currently opened category
     val viewerMediaId = state.activeViewerMediaId
     if (viewerMediaId != null) {
-      val sourceList = if (state.activeViewerFromTrash) trashedMedia else activeMedia
+      val sourceList =
+        when {
+          state.activeViewerFromTrash -> trashedMedia
+          state.openedCategoryId == VaultUiState.GENERAL_CATEGORY_ID ->
+            activeMedia.filter { it.albumId == null }
+          state.openedCategoryId != null ->
+            activeMedia.filter { it.albumId == state.openedCategoryId }
+          else -> activeMedia
+        }
       MediaViewerOverlay(
         items = sourceList,
         initialMediaId = viewerMediaId,
         albums = albums,
         fromTrash = state.activeViewerFromTrash,
         loadFullImage = loadFullImage,
-        decryptVideo = decryptVideo,
+        prepareVideoPlayback = prepareVideoPlayback,
         onClose = onCloseViewer,
         onSaveToGallery = onSaveToGallery,
         onShare = onShareMedia,

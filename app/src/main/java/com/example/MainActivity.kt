@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       DialerVaultTheme {
         val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val superCategories by viewModel.superCategories.collectAsStateWithLifecycle()
         val albums by viewModel.albums.collectAsStateWithLifecycle()
         val activeMedia by viewModel.activeMedia.collectAsStateWithLifecycle()
         val trashedMedia by viewModel.trashedMedia.collectAsStateWithLifecycle()
@@ -127,13 +128,14 @@ class MainActivity : ComponentActivity() {
               is AppScreen.Vault -> {
                 VaultScaffold(
                   state = state,
+                  superCategories = superCategories,
                   albums = albums,
                   activeMedia = activeMedia,
                   trashedMedia = trashedMedia,
                   notes = notes,
                   loadThumbnail = viewModel::loadThumbnail,
                   loadFullImage = viewModel::loadFullImage,
-                  decryptVideo = viewModel::decryptVideoForPlayback,
+                  prepareVideoPlayback = viewModel::prepareVideoPlayback,
                   onSelectTab = viewModel::selectVaultTab,
                   onLockVault = viewModel::lockVault,
                   onImportClick = {
@@ -143,8 +145,14 @@ class MainActivity : ComponentActivity() {
                     )
                   },
                   onSelectFilter = viewModel::selectMediaFilter,
-                  onSelectAlbum = viewModel::selectAlbum,
+                  onSelectSuperCategory = viewModel::selectSuperCategory,
+                  onCreateSuperCategory = viewModel::createSuperCategory,
+                  onRenameSuperCategory = viewModel::renameSuperCategory,
+                  onDeleteSuperCategory = viewModel::deleteSuperCategory,
+                  onOpenCategory = viewModel::openCategory,
                   onCreateAlbum = viewModel::createAlbum,
+                  onRenameAlbum = viewModel::renameAlbum,
+                  onMoveAlbumToSuperCategory = viewModel::moveAlbumToSuperCategory,
                   onDeleteAlbum = viewModel::deleteAlbum,
                   onToggleGridView = viewModel::toggleGridView,
                   onOpenMedia = viewModel::openMediaViewer,

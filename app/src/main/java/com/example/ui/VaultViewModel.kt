@@ -8,12 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.DeviceContact
 import com.example.data.DeviceContactsLoader
 import com.example.data.VaultRepository
+import com.example.data.VideoPlaybackSource
 import com.example.data.db.DialHistoryEntity
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultNoteEntity
+import com.example.data.db.VaultSuperCategoryEntity
+import com.example.security.VaultCrypto
 import com.example.security.VaultPreferences
-import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +79,8 @@ data class VaultUiState(
   val showPostSetupRecoveryPrompt: Boolean = false,
   val vaultTab: VaultTab = VaultTab.VAULT,
   val mediaFilter: MediaFilter = MediaFilter.ALL,
-  val selectedAlbumId: Long? = null,
+  val selectedSuperCategoryId: Long? = null,
+  val openedCategoryId: Long? = null,
   val isGridView: Boolean = true,
   val selectedMediaIds: Set<Long> = emptySet(),
   val activeViewerMediaId: Long? = null,
@@ -100,6 +104,7 @@ data class VaultUiState(
     const val SCOPE_MAIN = "main"
     const val SCOPE_DECOY = "decoy"
     const val RECOVERY_CODE = "*#0000#"
+    const val GENERAL_CATEGORY_ID = -1L
   }
 }
 
@@ -131,6 +136,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
   val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+  val superCategories: StateFlow<List<VaultSuperCategoryEntity>> =
+    scopeFlow
+      .flatMapLatest { repository.observeSuperCategories(it) }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val albums: StateFlow<List<VaultAlbumEntity>> =
     scopeFlow
@@ -179,6 +189,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   private var suppressNextBackgroundLock = false
 
   init {
+    VaultCrypto.attachPreferences(prefs)
     repository.clearSensitiveCaches()
   }
 
@@ -299,6 +310,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun unlockVault(scope: String) {
+    viewModelScope.launch(Dispatchers.IO) { VaultCrypto.warmSessionKey() }
     scopeFlow.value = scope
     _uiState.update {
       it.copy(
@@ -306,7 +318,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         dialInput = "",
         dialerFeedback = null,
         vaultTab = VaultTab.VAULT,
-        selectedAlbumId = null,
+        selectedSuperCategoryId = null,
+        openedCategoryId = null,
         selectedMediaIds = emptySet(),
         activeViewerMediaId = null,
         editingNote = null,
@@ -374,8 +387,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(mediaFilter = filter, selectedMediaIds = emptySet()) }
   }
 
-  fun selectAlbum(albumId: Long?) {
-    _uiState.update { it.copy(selectedAlbumId = albumId, selectedMediaIds = emptySet()) }
+  fun selectSuperCategory(superCategoryId: Long?) {
+    _uiState.update {
+      it.copy(
+        selectedSuperCategoryId = superCategoryId,
+        openedCategoryId = null,
+        selectedMediaIds = emptySet(),
+      )
+    }
+  }
+
+  fun openCategory(categoryId: Long?) {
+    _uiState.update {
+      it.copy(
+        openedCategoryId = categoryId,
+        mediaFilter = MediaFilter.ALL,
+        selectedMediaIds = emptySet(),
+      )
+    }
   }
 
   fun toggleGridView() {
@@ -412,13 +441,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun importMedia(uris: List<Uri>) {
     if (uris.isEmpty()) return
     val state = _uiState.value
+    val targetAlbumId = state.openedCategoryId?.takeIf { it > 0L }
     viewModelScope.launch {
       _uiState.update { it.copy(isImporting = true) }
       val count =
         repository.importMediaUris(
           uris = uris,
           scope = state.currentScope,
-          targetAlbumId = state.selectedAlbumId,
+          targetAlbumId = targetAlbumId,
         )
       _uiState.update { it.copy(isImporting = false) }
       if (count > 0) {
@@ -429,14 +459,65 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun createAlbum(name: String) {
+  fun createSuperCategory(name: String) {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    val scope = _uiState.value.currentScope
+    val nextAccent = (superCategories.value.size) % 6
+    viewModelScope.launch {
+      val newId = repository.createSuperCategory(trimmed, scope, nextAccent)
+      _uiState.update {
+        it.copy(selectedSuperCategoryId = newId, openedCategoryId = null, selectedMediaIds = emptySet())
+      }
+      emitMessage("Group \"$trimmed\" created")
+    }
+  }
+
+  fun renameSuperCategory(id: Long, name: String) {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    viewModelScope.launch {
+      repository.renameSuperCategory(id, trimmed)
+      emitMessage("Renamed to \"$trimmed\"")
+    }
+  }
+
+  fun deleteSuperCategory(superCategoryId: Long) {
+    viewModelScope.launch {
+      repository.deleteSuperCategory(superCategoryId)
+      _uiState.update { state ->
+        if (state.selectedSuperCategoryId == superCategoryId) {
+          state.copy(selectedSuperCategoryId = null)
+        } else state
+      }
+      emitMessage("Group removed")
+    }
+  }
+
+  fun createAlbum(name: String, superCategoryId: Long? = _uiState.value.selectedSuperCategoryId) {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return
     val scope = _uiState.value.currentScope
     val nextAccent = (albums.value.size) % 6
     viewModelScope.launch {
-      repository.createAlbum(trimmed, scope, nextAccent)
-      emitMessage("Album \"$trimmed\" created")
+      repository.createAlbum(trimmed, scope, superCategoryId, nextAccent)
+      emitMessage("Category \"$trimmed\" created")
+    }
+  }
+
+  fun renameAlbum(albumId: Long, name: String) {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    viewModelScope.launch {
+      repository.renameAlbum(albumId, trimmed)
+      emitMessage("Category renamed")
+    }
+  }
+
+  fun moveAlbumToSuperCategory(albumId: Long, superCategoryId: Long?) {
+    viewModelScope.launch {
+      repository.moveAlbumToSuperCategory(albumId, superCategoryId)
+      emitMessage("Category moved")
     }
   }
 
@@ -444,9 +525,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       repository.deleteAlbum(albumId)
       _uiState.update { state ->
-        if (state.selectedAlbumId == albumId) state.copy(selectedAlbumId = null) else state
+        if (state.openedCategoryId == albumId) state.copy(openedCategoryId = null) else state
       }
-      emitMessage("Album removed")
+      emitMessage("Category removed")
     }
   }
 
@@ -545,8 +626,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   suspend fun loadFullImage(item: VaultMediaEntity): Bitmap? = repository.loadFullImage(item)
 
-  suspend fun decryptVideoForPlayback(item: VaultMediaEntity): File? =
-    repository.decryptVideoToTempFile(item)
+  suspend fun prepareVideoPlayback(item: VaultMediaEntity): VideoPlaybackSource? =
+    repository.prepareVideoPlayback(item)
 
   // Notes
   fun startNewNote() {

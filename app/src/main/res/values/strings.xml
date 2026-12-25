@@ -51,17 +51,31 @@
     <string name="vault_import_cd">Hide photos or videos</string>
     <string name="vault_import_button">Hide Media</string>
 
-    <!-- Media & Albums -->
+    <!-- Media & Categories -->
     <string name="filter_all">All</string>
     <string name="filter_photos">Photos</string>
     <string name="filter_videos">Videos</string>
-    <string name="albums_header">Albums</string>
-    <string name="album_new">New album</string>
-    <string name="album_name_label">Album name</string>
+    <string name="super_categories_header">Super Categories</string>
+    <string name="super_category_all">All</string>
+    <string name="super_category_new">New group</string>
+    <string name="super_category_name_label">Group name</string>
+    <string name="super_category_delete_hint">Categories inside will stay safely under All.</string>
+    <string name="categories_header">Categories</string>
+    <string name="albums_header">Categories</string>
+    <string name="album_new">New category</string>
+    <string name="album_name_label">Category name</string>
     <string name="album_create">Create</string>
-    <string name="album_all_media">All Media</string>
-    <string name="album_delete">Delete album</string>
-    <string name="album_delete_hint">Media inside will remain safely in All Media.</string>
+    <string name="album_all_media">All</string>
+    <string name="album_delete">Delete category</string>
+    <string name="album_delete_hint">Media inside will remain safely in General.</string>
+    <string name="category_general">General</string>
+    <string name="category_empty_title">No media in this category</string>
+    <string name="category_empty_subtitle">Tap + to encrypt and hide photos or videos inside this box.</string>
+    <string name="categories_empty_title">Create your first category</string>
+    <string name="categories_empty_subtitle">Group photos and videos inside separate category boxes under this super category.</string>
+    <string name="category_rename">Rename</string>
+    <string name="category_move_group">Move to group</string>
+    <string name="category_unassigned">No group</string>
     <string name="vault_empty_title">Your vault is empty</string>
     <string name="vault_empty_subtitle">Tap + to encrypt and hide photos or videos privately on this device.</string>
     <string name="importing_media">Encrypting media…</string>
@@ -69,8 +83,8 @@
     <string name="import_failed">Could not import selected media</string>
     <string name="export_success">Saved a copy to your gallery</string>
     <string name="export_failed">Could not save to gallery</string>
-    <string name="move_to_album">Move to album</string>
-    <string name="unfiled">Unfiled</string>
+    <string name="move_to_album">Move to category</string>
+    <string name="unfiled">General</string>
 
     <!-- Viewer -->
     <string name="viewer_save_gallery">Save copy to gallery</string>

@@ -66,6 +66,13 @@ class VaultPreferences(context: Context) {
     get() = prefs.getBoolean(KEY_HAPTICS, true)
     set(value) = prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
 
+  var wrappedDekBase64: String?
+    get() = prefs.getString(KEY_WRAPPED_DEK, null)
+    set(value) {
+      if (value == null) prefs.edit().remove(KEY_WRAPPED_DEK).apply()
+      else prefs.edit().putString(KEY_WRAPPED_DEK, value).apply()
+    }
+
   companion object {
     private const val PREFS_NAME = "dialer_vault_prefs"
     private const val KEY_MAIN_PIN_HASH = "main_pin_hash"
@@ -75,5 +82,6 @@ class VaultPreferences(context: Context) {
     private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots"
     private const val KEY_AUTO_LOCK = "auto_lock"
     private const val KEY_HAPTICS = "haptics_enabled"
+    private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
   }
 }

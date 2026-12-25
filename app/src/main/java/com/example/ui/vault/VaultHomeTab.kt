@@ -1,17 +1,23 @@
 package com.example.ui.vault
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,25 +25,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -56,15 +73,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
+import com.example.data.db.VaultSuperCategoryEntity
 import com.example.ui.FormatUtils
 import com.example.ui.MediaFilter
 import com.example.ui.VaultUiState
@@ -80,18 +103,24 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VaultHomeTab(
   state: VaultUiState,
+  superCategories: List<VaultSuperCategoryEntity>,
   albums: List<VaultAlbumEntity>,
   allMedia: List<VaultMediaEntity>,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onLockVault: () -> Unit,
   onImportClick: () -> Unit,
   onSelectFilter: (MediaFilter) -> Unit,
-  onSelectAlbum: (Long?) -> Unit,
-  onCreateAlbum: (String) -> Unit,
+  onSelectSuperCategory: (Long?) -> Unit,
+  onCreateSuperCategory: (String) -> Unit,
+  onRenameSuperCategory: (Long, String) -> Unit,
+  onDeleteSuperCategory: (Long) -> Unit,
+  onOpenCategory: (Long?) -> Unit,
+  onCreateAlbum: (String, Long?) -> Unit,
+  onRenameAlbum: (Long, String) -> Unit,
+  onMoveAlbumToSuperCategory: (Long, Long?) -> Unit,
   onDeleteAlbum: (Long) -> Unit,
   onToggleGridView: () -> Unit,
   onOpenMedia: (VaultMediaEntity) -> Unit,
@@ -99,107 +128,314 @@ fun VaultHomeTab(
   onClearSelection: () -> Unit,
   onMoveSelected: (List<Long>, Long?) -> Unit,
   onTrashSelected: (List<Long>) -> Unit,
+  showCreateCategoryDialog: Boolean,
+  onDismissCreateCategoryDialog: () -> Unit,
+  onRequestCreateCategory: () -> Unit,
 ) {
-  var showCreateAlbumDialog by remember { mutableStateOf(false) }
+  var showCreateGroupDialog by remember { mutableStateOf(false) }
+  var groupPendingRename by remember { mutableStateOf<VaultSuperCategoryEntity?>(null) }
+  var groupPendingDelete by remember { mutableStateOf<VaultSuperCategoryEntity?>(null) }
+  var groupMenuTarget by remember { mutableStateOf<VaultSuperCategoryEntity?>(null) }
+
+  var albumPendingRename by remember { mutableStateOf<VaultAlbumEntity?>(null) }
+  var albumPendingMoveGroup by remember { mutableStateOf<VaultAlbumEntity?>(null) }
   var albumPendingDelete by remember { mutableStateOf<VaultAlbumEntity?>(null) }
-  var showMoveDialog by remember { mutableStateOf(false) }
+  var showMoveMediaDialog by remember { mutableStateOf(false) }
 
-  val filteredMedia =
-    remember(allMedia, state.mediaFilter, state.selectedAlbumId) {
-      allMedia.filter { item ->
-        val matchesAlbum = state.selectedAlbumId == null || item.albumId == state.selectedAlbumId
-        val matchesType =
-          when (state.mediaFilter) {
-            MediaFilter.ALL -> true
-            MediaFilter.PHOTOS -> !item.isVideo
-            MediaFilter.VIDEOS -> item.isVideo
-          }
-        matchesAlbum && matchesType
-      }
+  AnimatedContent(
+    targetState = state.openedCategoryId,
+    transitionSpec = { fadeIn() togetherWith fadeOut() },
+    label = "vault_hierarchy_view",
+  ) { openedId ->
+    if (openedId == null) {
+      CategoriesOverviewView(
+        state = state,
+        superCategories = superCategories,
+        albums = albums,
+        allMedia = allMedia,
+        loadThumbnail = loadThumbnail,
+        onLockVault = onLockVault,
+        onImportClick = onImportClick,
+        onSelectSuperCategory = onSelectSuperCategory,
+        onRequestCreateGroup = { showCreateGroupDialog = true },
+        onLongClickGroup = { groupMenuTarget = it },
+        onOpenCategory = { onOpenCategory(it) },
+        onRequestCreateCategory = onRequestCreateCategory,
+        onRenameAlbum = { albumPendingRename = it },
+        onMoveAlbumGroup = { albumPendingMoveGroup = it },
+        onDeleteAlbum = { albumPendingDelete = it },
+      )
+    } else {
+      val currentAlbum =
+        if (openedId == VaultUiState.GENERAL_CATEGORY_ID) null
+        else albums.find { it.id == openedId }
+      val parentGroup =
+        currentAlbum?.superCategoryId?.let { groupId -> superCategories.find { it.id == groupId } }
+      val categoryTitle =
+        if (openedId == VaultUiState.GENERAL_CATEGORY_ID) stringResource(R.string.category_general)
+        else currentAlbum?.name ?: stringResource(R.string.category_general)
+
+      CategoryMediaDetailView(
+        state = state,
+        categoryTitle = categoryTitle,
+        parentGroupName = parentGroup?.name,
+        categoryMedia =
+          remember(allMedia, openedId) {
+            if (openedId == VaultUiState.GENERAL_CATEGORY_ID) {
+              allMedia.filter { it.albumId == null }
+            } else {
+              allMedia.filter { it.albumId == openedId }
+            }
+          },
+        loadThumbnail = loadThumbnail,
+        onBack = { onOpenCategory(null) },
+        onLockVault = onLockVault,
+        onImportClick = onImportClick,
+        onSelectFilter = onSelectFilter,
+        onToggleGridView = onToggleGridView,
+        onOpenMedia = onOpenMedia,
+        onToggleSelection = onToggleSelection,
+        onClearSelection = onClearSelection,
+        onMoveClick = { showMoveMediaDialog = true },
+        onTrashSelected = onTrashSelected,
+      )
     }
+  }
 
+  // Super category action menu dialog
+  groupMenuTarget?.let { group ->
+    AlertDialog(
+      onDismissRequest = { groupMenuTarget = null },
+      containerColor = SurfaceElevated,
+      title = { Text(group.name, color = TextPrimary) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Surface(
+            onClick = {
+              groupMenuTarget = null
+              groupPendingRename = group
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = SurfaceHigher,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = stringResource(R.string.category_rename),
+              color = TextPrimary,
+              modifier = Modifier.padding(14.dp),
+            )
+          }
+          Surface(
+            onClick = {
+              groupMenuTarget = null
+              groupPendingDelete = group
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = SurfaceHigher,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = stringResource(R.string.action_delete),
+              color = RoseDanger,
+              modifier = Modifier.padding(14.dp),
+            )
+          }
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { groupMenuTarget = null }) {
+          Text(stringResource(R.string.action_cancel), color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  if (showCreateGroupDialog) {
+    NameInputDialog(
+      title = stringResource(R.string.super_category_new),
+      label = stringResource(R.string.super_category_name_label),
+      confirmText = stringResource(R.string.album_create),
+      onDismiss = { showCreateGroupDialog = false },
+      onConfirm = { name ->
+        onCreateSuperCategory(name)
+        showCreateGroupDialog = false
+      },
+    )
+  }
+
+  groupPendingRename?.let { group ->
+    NameInputDialog(
+      title = stringResource(R.string.category_rename),
+      label = stringResource(R.string.super_category_name_label),
+      initialValue = group.name,
+      confirmText = stringResource(R.string.action_save),
+      onDismiss = { groupPendingRename = null },
+      onConfirm = { name ->
+        onRenameSuperCategory(group.id, name)
+        groupPendingRename = null
+      },
+    )
+  }
+
+  groupPendingDelete?.let { group ->
+    AlertDialog(
+      onDismissRequest = { groupPendingDelete = null },
+      containerColor = SurfaceElevated,
+      title = { Text("Delete \"${group.name}\"?", color = TextPrimary) },
+      text = {
+        Text(stringResource(R.string.super_category_delete_hint), color = TextSecondary)
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteSuperCategory(group.id)
+            groupPendingDelete = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+        ) {
+          Text(stringResource(R.string.action_delete), color = Color.White)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { groupPendingDelete = null }) {
+          Text(stringResource(R.string.action_cancel), color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  if (showCreateCategoryDialog) {
+    NameInputDialog(
+      title = stringResource(R.string.album_new),
+      label = stringResource(R.string.album_name_label),
+      confirmText = stringResource(R.string.album_create),
+      onDismiss = onDismissCreateCategoryDialog,
+      onConfirm = { name ->
+        onCreateAlbum(name, state.selectedSuperCategoryId)
+        onDismissCreateCategoryDialog()
+      },
+    )
+  }
+
+  albumPendingRename?.let { album ->
+    NameInputDialog(
+      title = stringResource(R.string.category_rename),
+      label = stringResource(R.string.album_name_label),
+      initialValue = album.name,
+      confirmText = stringResource(R.string.action_save),
+      onDismiss = { albumPendingRename = null },
+      onConfirm = { name ->
+        onRenameAlbum(album.id, name)
+        albumPendingRename = null
+      },
+    )
+  }
+
+  albumPendingMoveGroup?.let { album ->
+    MoveCategoryGroupDialog(
+      superCategories = superCategories,
+      currentGroupId = album.superCategoryId,
+      onDismiss = { albumPendingMoveGroup = null },
+      onSelectGroup = { targetGroupId ->
+        onMoveAlbumToSuperCategory(album.id, targetGroupId)
+        albumPendingMoveGroup = null
+      },
+    )
+  }
+
+  albumPendingDelete?.let { album ->
+    AlertDialog(
+      onDismissRequest = { albumPendingDelete = null },
+      containerColor = SurfaceElevated,
+      title = { Text("Delete \"${album.name}\"?", color = TextPrimary) },
+      text = { Text(stringResource(R.string.album_delete_hint), color = TextSecondary) },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteAlbum(album.id)
+            albumPendingDelete = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+        ) {
+          Text(stringResource(R.string.action_delete), color = Color.White)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { albumPendingDelete = null }) {
+          Text(stringResource(R.string.action_cancel), color = TextSecondary)
+        }
+      },
+    )
+  }
+
+  if (showMoveMediaDialog) {
+    MoveToAlbumDialog(
+      albums = albums,
+      onDismiss = { showMoveMediaDialog = false },
+      onSelectAlbum = { albumId ->
+        onMoveSelected(state.selectedMediaIds.toList(), albumId)
+        showMoveMediaDialog = false
+      },
+    )
+  }
+}
+
+@Composable
+private fun CategoriesOverviewView(
+  state: VaultUiState,
+  superCategories: List<VaultSuperCategoryEntity>,
+  albums: List<VaultAlbumEntity>,
+  allMedia: List<VaultMediaEntity>,
+  loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
+  onLockVault: () -> Unit,
+  onImportClick: () -> Unit,
+  onSelectSuperCategory: (Long?) -> Unit,
+  onRequestCreateGroup: () -> Unit,
+  onLongClickGroup: (VaultSuperCategoryEntity) -> Unit,
+  onOpenCategory: (Long) -> Unit,
+  onRequestCreateCategory: () -> Unit,
+  onRenameAlbum: (VaultAlbumEntity) -> Unit,
+  onMoveAlbumGroup: (VaultAlbumEntity) -> Unit,
+  onDeleteAlbum: (VaultAlbumEntity) -> Unit,
+) {
   val totalBytes = remember(allMedia) { allMedia.sumOf { it.fileSizeBytes } }
   val photoCount = remember(allMedia) { allMedia.count { !it.isVideo } }
   val videoCount = remember(allMedia) { allMedia.count { it.isVideo } }
-  val selectionMode = state.selectedMediaIds.isNotEmpty()
+
+  val visibleAlbums =
+    remember(albums, state.selectedSuperCategoryId) {
+      if (state.selectedSuperCategoryId == null) albums
+      else albums.filter { it.superCategoryId == state.selectedSuperCategoryId }
+    }
+
+  val unfiledMedia = remember(allMedia) { allMedia.filter { it.albumId == null } }
+  val showGeneralBox =
+    state.selectedSuperCategoryId == null && (unfiledMedia.isNotEmpty() || visibleAlbums.isEmpty())
 
   Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-    // Top Header / Contextual Selection Bar
-    if (selectionMode) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // Header
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text =
+          if (state.isDecoy) stringResource(R.string.vault_decoy_title)
+          else stringResource(R.string.vault_title),
+        style = MaterialTheme.typography.displayMedium,
+        color = TextPrimary,
+        modifier = Modifier.weight(1f),
+      )
+      IconButton(
+        onClick = onLockVault,
+        modifier = Modifier.testTag("lock_vault_button"),
       ) {
-        IconButton(onClick = onClearSelection, modifier = Modifier.testTag("clear_selection_button")) {
-          Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = stringResource(R.string.action_cancel),
-            tint = TextPrimary,
-          )
-        }
-        Text(
-          text = "${state.selectedMediaIds.size} selected",
-          style = MaterialTheme.typography.titleLarge,
-          color = TextPrimary,
-          modifier = Modifier.weight(1f),
+        Icon(
+          imageVector = Icons.Filled.Lock,
+          contentDescription = stringResource(R.string.vault_lock_cd),
+          tint = TealAccent,
         )
-        IconButton(
-          onClick = { showMoveDialog = true },
-          modifier = Modifier.testTag("batch_move_button"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
-            contentDescription = stringResource(R.string.move_to_album),
-            tint = TealAccent,
-          )
-        }
-        IconButton(
-          onClick = { onTrashSelected(state.selectedMediaIds.toList()) },
-          modifier = Modifier.testTag("batch_trash_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.DeleteOutline,
-            contentDescription = stringResource(R.string.viewer_trash),
-            tint = RoseDanger,
-          )
-        }
-      }
-    } else {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text =
-              if (state.isDecoy) stringResource(R.string.vault_decoy_title)
-              else stringResource(R.string.vault_title),
-            style = MaterialTheme.typography.displayMedium,
-            color = TextPrimary,
-          )
-        }
-        IconButton(
-          onClick = onToggleGridView,
-          modifier = Modifier.testTag("toggle_grid_view_button"),
-        ) {
-          Icon(
-            imageVector =
-              if (state.isGridView) Icons.AutoMirrored.Outlined.ViewList
-              else Icons.Outlined.GridView,
-            contentDescription = "Toggle layout",
-            tint = TextSecondary,
-          )
-        }
-        IconButton(
-          onClick = onLockVault,
-          modifier = Modifier.testTag("lock_vault_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Lock,
-            contentDescription = stringResource(R.string.vault_lock_cd),
-            tint = TealAccent,
-          )
-        }
       }
     }
 
@@ -213,9 +449,7 @@ fun VaultHomeTab(
       Row(
         modifier =
           Modifier.background(
-              Brush.horizontalGradient(
-                listOf(Color(0xFF0E292B), Color(0xFF102030))
-              )
+              Brush.horizontalGradient(listOf(Color(0xFF0E292B), Color(0xFF102030)))
             )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +477,7 @@ fun VaultHomeTab(
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "$photoCount photos · $videoCount videos · ${FormatUtils.formatBytes(totalBytes)}",
+            text = "${formatCountSummary(photoCount, videoCount)} · ${FormatUtils.formatBytes(totalBytes)}",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
             color = SkyAccent.copy(alpha = 0.9f),
           )
@@ -279,30 +513,30 @@ fun VaultHomeTab(
 
     Spacer(modifier = Modifier.height(14.dp))
 
-    // Albums Horizontal Strip
+    // Super Categories strip (top-level groups)
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Text(
-        text = stringResource(R.string.albums_header),
+        text = stringResource(R.string.super_categories_header),
         style = MaterialTheme.typography.titleSmall,
         color = TextSecondary,
       )
       TextButton(
-        onClick = { showCreateAlbumDialog = true },
+        onClick = onRequestCreateGroup,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        modifier = Modifier.testTag("new_album_button"),
+        modifier = Modifier.testTag("new_super_category_button"),
       ) {
         Icon(
-          imageVector = Icons.Outlined.CreateNewFolder,
+          imageVector = Icons.Outlined.Layers,
           contentDescription = null,
           tint = TealAccent,
-          modifier = Modifier.size(18.dp),
+          modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(6.dp))
-        Text(stringResource(R.string.album_new), color = TealAccent)
+        Text(stringResource(R.string.super_category_new), color = TealAccent)
       }
     }
 
@@ -311,32 +545,484 @@ fun VaultHomeTab(
       contentPadding = PaddingValues(vertical = 4.dp),
     ) {
       item {
-        AlbumChip(
-          label = stringResource(R.string.album_all_media),
-          count = allMedia.size,
+        SuperCategoryChip(
+          label = stringResource(R.string.super_category_all),
+          count = albums.size + if (unfiledMedia.isNotEmpty() || albums.isEmpty()) 1 else 0,
           accent = TealAccent,
-          selected = state.selectedAlbumId == null,
-          onClick = { onSelectAlbum(null) },
+          selected = state.selectedSuperCategoryId == null,
+          onClick = { onSelectSuperCategory(null) },
           onLongClick = null,
+          testTag = "super_category_chip_all",
         )
       }
-      items(albums, key = { it.id }) { album ->
-        val count = allMedia.count { it.albumId == album.id }
-        val accent = AlbumAccents[album.accentIndex % AlbumAccents.size]
-        AlbumChip(
-          label = album.name,
+      items(superCategories, key = { it.id }) { group ->
+        val count = albums.count { it.superCategoryId == group.id }
+        val accent = AlbumAccents[group.accentIndex % AlbumAccents.size]
+        SuperCategoryChip(
+          label = group.name,
           count = count,
           accent = accent,
-          selected = state.selectedAlbumId == album.id,
-          onClick = { onSelectAlbum(album.id) },
-          onLongClick = { albumPendingDelete = album },
+          selected = state.selectedSuperCategoryId == group.id,
+          onClick = { onSelectSuperCategory(group.id) },
+          onLongClick = { onLongClickGroup(group) },
+          testTag = "super_category_chip_${group.id}",
         )
       }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(14.dp))
 
-    // Filter Chips
+    // Section Header for Category Boxes
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      val selectedGroupName =
+        state.selectedSuperCategoryId?.let { id -> superCategories.find { it.id == id }?.name }
+      Text(
+        text =
+          if (selectedGroupName != null) "$selectedGroupName · Categories"
+          else stringResource(R.string.categories_header),
+        style = MaterialTheme.typography.titleSmall,
+        color = TextSecondary,
+      )
+      TextButton(
+        onClick = onRequestCreateCategory,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.testTag("new_category_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.CreateNewFolder,
+          contentDescription = null,
+          tint = TealAccent,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(stringResource(R.string.album_new), color = TealAccent)
+      }
+    }
+
+    // 2-Column Grid of Category Boxes (each box holds its own videos & images)
+    LazyVerticalGrid(
+      columns = GridCells.Fixed(2),
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+      contentPadding = PaddingValues(bottom = 96.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      if (showGeneralBox) {
+        item(key = "general_category_box") {
+          CategoryBoxCard(
+            name = stringResource(R.string.category_general),
+            media = unfiledMedia,
+            accent = TealAccent,
+            loadThumbnail = loadThumbnail,
+            onClick = { onOpenCategory(VaultUiState.GENERAL_CATEGORY_ID) },
+            onRename = null,
+            onMoveGroup = null,
+            onDelete = null,
+            testTag = "category_box_general",
+          )
+        }
+      }
+
+      items(visibleAlbums, key = { it.id }) { album ->
+        val albumMedia = allMedia.filter { it.albumId == album.id }
+        val accent = AlbumAccents[album.accentIndex % AlbumAccents.size]
+        CategoryBoxCard(
+          name = album.name,
+          media = albumMedia,
+          accent = accent,
+          loadThumbnail = loadThumbnail,
+          onClick = { onOpenCategory(album.id) },
+          onRename = { onRenameAlbum(album) },
+          onMoveGroup = { onMoveAlbumGroup(album) },
+          onDelete = { onDeleteAlbum(album) },
+          testTag = "category_box_${album.id}",
+        )
+      }
+
+      // Dashed "+ New Category" box right inside the grid
+      item(key = "add_category_box") {
+        AddCategoryBoxCard(onClick = onRequestCreateCategory)
+      }
+
+      if (visibleAlbums.isEmpty() && !showGeneralBox) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_group_hint") {
+          Text(
+            text = stringResource(R.string.categories_empty_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted,
+            modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CategoryBoxCard(
+  name: String,
+  media: List<VaultMediaEntity>,
+  accent: Color,
+  loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
+  onClick: () -> Unit,
+  onRename: (() -> Unit)?,
+  onMoveGroup: (() -> Unit)?,
+  onDelete: (() -> Unit)?,
+  testTag: String,
+) {
+  var menuExpanded by remember { mutableStateOf(false) }
+  val coverItem = media.firstOrNull()
+  val photoCount = media.count { !it.isVideo }
+  val videoCount = media.count { it.isVideo }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(20.dp),
+    color = SurfaceElevated,
+    border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.65f)),
+    modifier = Modifier.fillMaxWidth().aspectRatio(0.95f).testTag(testTag),
+  ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Top Cover Preview
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .weight(1f)
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(
+              Brush.linearGradient(
+                listOf(accent.copy(alpha = 0.18f), SurfaceHigher)
+              )
+            ),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (coverItem != null) {
+          DecryptedThumbnail(
+            item = coverItem,
+            loadThumbnail = loadThumbnail,
+            modifier = Modifier.fillMaxSize(),
+          )
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .background(
+                  Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+                  )
+                )
+          )
+          if (coverItem.isVideo) {
+            Box(
+              modifier =
+                Modifier.size(36.dp)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.55f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+          }
+        } else {
+          Icon(
+            imageVector = Icons.Outlined.FolderOpen,
+            contentDescription = null,
+            tint = accent.copy(alpha = 0.85f),
+            modifier = Modifier.size(40.dp),
+          )
+        }
+
+        if (onRename != null || onMoveGroup != null || onDelete != null) {
+          Box(modifier = Modifier.align(Alignment.TopEnd)) {
+            IconButton(
+              onClick = { menuExpanded = true },
+              modifier = Modifier.testTag("${testTag}_menu"),
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.MoreVert,
+                  contentDescription = "Category options",
+                  tint = Color.White,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
+            DropdownMenu(
+              expanded = menuExpanded,
+              onDismissRequest = { menuExpanded = false },
+              containerColor = SurfaceHigher,
+            ) {
+              onRename?.let { rename ->
+                DropdownMenuItem(
+                  text = { Text(stringResource(R.string.category_rename), color = TextPrimary) },
+                  onClick = {
+                    menuExpanded = false
+                    rename()
+                  },
+                )
+              }
+              onMoveGroup?.let { move ->
+                DropdownMenuItem(
+                  text = {
+                    Text(stringResource(R.string.category_move_group), color = TextPrimary)
+                  },
+                  onClick = {
+                    menuExpanded = false
+                    move()
+                  },
+                )
+              }
+              onDelete?.let { delete ->
+                DropdownMenuItem(
+                  text = { Text(stringResource(R.string.action_delete), color = RoseDanger) },
+                  onClick = {
+                    menuExpanded = false
+                    delete()
+                  },
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Bottom Metadata Area
+      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier.size(8.dp).clip(CircleShape).background(accent)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = name,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+          text =
+            if (media.isEmpty()) "Empty" else formatCountSummary(photoCount, videoCount),
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+          color = TextMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AddCategoryBoxCard(onClick: () -> Unit) {
+  val strokeColor = OutlineSubtle.copy(alpha = 0.8f)
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(20.dp),
+    color = SurfaceElevated.copy(alpha = 0.4f),
+    modifier =
+      Modifier.fillMaxWidth()
+        .aspectRatio(0.95f)
+        .drawBehind {
+          drawRoundRect(
+            color = strokeColor,
+            cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+            style =
+              Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
+              ),
+          )
+        }
+        .testTag("add_category_box_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxSize(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.size(48.dp)
+            .clip(CircleShape)
+            .background(TealAccent.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Add,
+          contentDescription = stringResource(R.string.album_new),
+          tint = TealAccent,
+          modifier = Modifier.size(26.dp),
+        )
+      }
+      Spacer(modifier = Modifier.height(10.dp))
+      Text(
+        text = stringResource(R.string.album_new),
+        style = MaterialTheme.typography.titleSmall,
+        color = TealAccent,
+      )
+    }
+  }
+}
+
+@Composable
+private fun CategoryMediaDetailView(
+  state: VaultUiState,
+  categoryTitle: String,
+  parentGroupName: String?,
+  categoryMedia: List<VaultMediaEntity>,
+  loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
+  onBack: () -> Unit,
+  onLockVault: () -> Unit,
+  onImportClick: () -> Unit,
+  onSelectFilter: (MediaFilter) -> Unit,
+  onToggleGridView: () -> Unit,
+  onOpenMedia: (VaultMediaEntity) -> Unit,
+  onToggleSelection: (Long) -> Unit,
+  onClearSelection: () -> Unit,
+  onMoveClick: () -> Unit,
+  onTrashSelected: (List<Long>) -> Unit,
+) {
+  val filteredMedia =
+    remember(categoryMedia, state.mediaFilter) {
+      categoryMedia.filter { item ->
+        when (state.mediaFilter) {
+          MediaFilter.ALL -> true
+          MediaFilter.PHOTOS -> !item.isVideo
+          MediaFilter.VIDEOS -> item.isVideo
+        }
+      }
+    }
+  val selectionMode = state.selectedMediaIds.isNotEmpty()
+
+  Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    // Top Header / Multi-Select Bar
+    if (selectionMode) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(onClick = onClearSelection, modifier = Modifier.testTag("clear_selection_button")) {
+          Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = stringResource(R.string.action_cancel),
+            tint = TextPrimary,
+          )
+        }
+        Text(
+          text = "${state.selectedMediaIds.size} selected",
+          style = MaterialTheme.typography.titleLarge,
+          color = TextPrimary,
+          modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onMoveClick, modifier = Modifier.testTag("batch_move_button")) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
+            contentDescription = stringResource(R.string.move_to_album),
+            tint = TealAccent,
+          )
+        }
+        IconButton(
+          onClick = { onTrashSelected(state.selectedMediaIds.toList()) },
+          modifier = Modifier.testTag("batch_trash_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.DeleteOutline,
+            contentDescription = stringResource(R.string.viewer_trash),
+            tint = RoseDanger,
+          )
+        }
+      }
+    } else {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(onClick = onBack, modifier = Modifier.testTag("category_back_button")) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.viewer_back_cd),
+            tint = TextPrimary,
+          )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = categoryTitle,
+            style = MaterialTheme.typography.headlineSmall,
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          val sub = buildString {
+            if (!parentGroupName.isNullOrBlank()) {
+              append(parentGroupName)
+              append(" · ")
+            }
+            val pCount = categoryMedia.count { !it.isVideo }
+            val vCount = categoryMedia.count { it.isVideo }
+            append(formatCountSummary(pCount, vCount))
+          }
+          Text(
+            text = sub,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+            color = TextMuted,
+          )
+        }
+        IconButton(
+          onClick = onToggleGridView,
+          modifier = Modifier.testTag("toggle_grid_view_button"),
+        ) {
+          Icon(
+            imageVector =
+              if (state.isGridView) Icons.AutoMirrored.Outlined.ViewList
+              else Icons.Outlined.GridView,
+            contentDescription = "Toggle layout",
+            tint = TextSecondary,
+          )
+        }
+        IconButton(onClick = onLockVault, modifier = Modifier.testTag("lock_vault_button")) {
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            contentDescription = stringResource(R.string.vault_lock_cd),
+            tint = TealAccent,
+          )
+        }
+      }
+    }
+
+    AnimatedVisibility(visible = state.isImporting) {
+      Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Text(
+          text = stringResource(R.string.importing_media),
+          style = MaterialTheme.typography.labelSmall,
+          color = TealAccent,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+          modifier = Modifier.fillMaxWidth().clip(CircleShape),
+          color = TealAccent,
+          trackColor = SurfaceHigher,
+        )
+      }
+    }
+
+    // Filter chips
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       MediaFilter.entries.forEach { filter ->
         val label =
@@ -369,13 +1055,12 @@ fun VaultHomeTab(
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    // Media Grid / Empty State
     if (filteredMedia.isEmpty()) {
       Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         VaultEmptyIllustrationCard(
           drawableRes = R.drawable.img_empty_vault,
-          title = stringResource(R.string.vault_empty_title),
-          subtitle = stringResource(R.string.vault_empty_subtitle),
+          title = stringResource(R.string.category_empty_title),
+          subtitle = stringResource(R.string.category_empty_subtitle),
           buttonLabel = stringResource(R.string.vault_import_button),
           onAction = onImportClick,
         )
@@ -416,63 +1101,18 @@ fun VaultHomeTab(
       )
     }
   }
-
-  if (showCreateAlbumDialog) {
-    CreateAlbumDialog(
-      onDismiss = { showCreateAlbumDialog = false },
-      onCreate = { name ->
-        onCreateAlbum(name)
-        showCreateAlbumDialog = false
-      },
-    )
-  }
-
-  albumPendingDelete?.let { album ->
-    AlertDialog(
-      onDismissRequest = { albumPendingDelete = null },
-      containerColor = SurfaceElevated,
-      title = { Text("Delete \"${album.name}\"?", color = TextPrimary) },
-      text = { Text(stringResource(R.string.album_delete_hint), color = TextSecondary) },
-      confirmButton = {
-        Button(
-          onClick = {
-            onDeleteAlbum(album.id)
-            albumPendingDelete = null
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
-        ) {
-          Text(stringResource(R.string.action_delete), color = Color.White)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { albumPendingDelete = null }) {
-          Text(stringResource(R.string.action_cancel), color = TextSecondary)
-        }
-      },
-    )
-  }
-
-  if (showMoveDialog) {
-    MoveToAlbumDialog(
-      albums = albums,
-      onDismiss = { showMoveDialog = false },
-      onSelectAlbum = { albumId ->
-        onMoveSelected(state.selectedMediaIds.toList(), albumId)
-        showMoveDialog = false
-      },
-    )
-  }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlbumChip(
+private fun SuperCategoryChip(
   label: String,
   count: Int,
   accent: Color,
   selected: Boolean,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)?,
+  testTag: String,
 ) {
   Surface(
     shape = RoundedCornerShape(14.dp),
@@ -481,14 +1121,15 @@ private fun AlbumChip(
     modifier =
       Modifier.height(48.dp)
         .clip(RoundedCornerShape(14.dp))
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .testTag(testTag),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Icon(
-        imageVector = Icons.Filled.Folder,
+        imageVector = Icons.Outlined.Layers,
         contentDescription = null,
         tint = accent,
         modifier = Modifier.size(18.dp),
@@ -511,34 +1152,104 @@ private fun AlbumChip(
   }
 }
 
+private fun formatCountSummary(photos: Int, videos: Int): String {
+  val pLabel = if (photos == 1) "1 photo" else "$photos photos"
+  val vLabel = if (videos == 1) "1 video" else "$videos videos"
+  return "$pLabel · $vLabel"
+}
+
 @Composable
-private fun CreateAlbumDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-  var name by remember { mutableStateOf("") }
+private fun NameInputDialog(
+  title: String,
+  label: String,
+  initialValue: String = "",
+  confirmText: String,
+  onDismiss: () -> Unit,
+  onConfirm: (String) -> Unit,
+) {
+  var name by remember(initialValue) { mutableStateOf(initialValue) }
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = SurfaceElevated,
-    title = { Text(stringResource(R.string.album_new), color = TextPrimary) },
+    title = { Text(title, color = TextPrimary) },
     text = {
       OutlinedTextField(
         value = name,
         onValueChange = { if (it.length <= 28) name = it },
-        label = { Text(stringResource(R.string.album_name_label)) },
+        label = { Text(label) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("album_name_input"),
+        modifier = Modifier.fillMaxWidth().testTag("name_input_field"),
       )
     },
     confirmButton = {
       Button(
-        onClick = { onCreate(name) },
+        onClick = { onConfirm(name) },
         enabled = name.isNotBlank(),
         colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
-        modifier = Modifier.testTag("album_create_confirm_button"),
+        modifier = Modifier.testTag("name_input_confirm_button"),
       ) {
-        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF04221E))
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(stringResource(R.string.album_create), color = Color(0xFF04221E))
+        Text(confirmText, color = Color(0xFF04221E))
       }
     },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(R.string.action_cancel), color = TextSecondary)
+      }
+    },
+  )
+}
+
+@Composable
+private fun MoveCategoryGroupDialog(
+  superCategories: List<VaultSuperCategoryEntity>,
+  currentGroupId: Long?,
+  onDismiss: () -> Unit,
+  onSelectGroup: (Long?) -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = SurfaceElevated,
+    title = { Text(stringResource(R.string.category_move_group), color = TextPrimary) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+          onClick = { onSelectGroup(null) },
+          shape = RoundedCornerShape(12.dp),
+          color = SurfaceHigher,
+          border = if (currentGroupId == null) BorderStroke(1.dp, TealAccent) else null,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Outlined.Layers, contentDescription = null, tint = TextSecondary)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(stringResource(R.string.category_unassigned), color = TextPrimary)
+          }
+        }
+        superCategories.forEach { group ->
+          val accent = AlbumAccents[group.accentIndex % AlbumAccents.size]
+          Surface(
+            onClick = { onSelectGroup(group.id) },
+            shape = RoundedCornerShape(12.dp),
+            color = SurfaceHigher,
+            border = if (currentGroupId == group.id) BorderStroke(1.dp, accent) else null,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Outlined.Layers, contentDescription = null, tint = accent)
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(group.name, color = TextPrimary)
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {},
     dismissButton = {
       TextButton(onClick = onDismiss) {
         Text(stringResource(R.string.action_cancel), color = TextSecondary)

@@ -8,12 +8,36 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface VaultSuperCategoryDao {
+  @Query("SELECT * FROM vault_super_categories WHERE vaultScope = :scope ORDER BY createdAt ASC")
+  fun observeSuperCategories(scope: String): Flow<List<VaultSuperCategoryEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSuperCategory(category: VaultSuperCategoryEntity): Long
+
+  @Query("UPDATE vault_super_categories SET name = :name WHERE id = :id")
+  suspend fun renameSuperCategory(id: Long, name: String)
+
+  @Query("DELETE FROM vault_super_categories WHERE id = :id")
+  suspend fun deleteSuperCategoryById(id: Long)
+}
+
+@Dao
 interface VaultAlbumDao {
   @Query("SELECT * FROM vault_albums WHERE vaultScope = :scope ORDER BY createdAt DESC")
   fun observeAlbums(scope: String): Flow<List<VaultAlbumEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAlbum(album: VaultAlbumEntity): Long
+
+  @Query("UPDATE vault_albums SET name = :name WHERE id = :id")
+  suspend fun renameAlbum(id: Long, name: String)
+
+  @Query("UPDATE vault_albums SET superCategoryId = :superCategoryId WHERE id = :id")
+  suspend fun moveAlbumToSuperCategory(id: Long, superCategoryId: Long?)
+
+  @Query("UPDATE vault_albums SET superCategoryId = NULL WHERE superCategoryId = :superCategoryId")
+  suspend fun clearSuperCategoryReference(superCategoryId: Long)
 
   @Query("DELETE FROM vault_albums WHERE id = :id")
   suspend fun deleteAlbumById(id: Long)

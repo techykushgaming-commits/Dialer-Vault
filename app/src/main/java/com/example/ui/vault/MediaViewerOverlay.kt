@@ -1,8 +1,12 @@
 package com.example.ui.vault
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
 import android.net.Uri
-import android.widget.VideoView
+import android.view.Surface
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -76,8 +80,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.data.VideoPlaybackSource
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
+import com.example.security.VaultCrypto
 import com.example.ui.FormatUtils
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.RoseDanger
@@ -95,7 +101,7 @@ fun MediaViewerOverlay(
   albums: List<VaultAlbumEntity>,
   fromTrash: Boolean,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
-  decryptVideo: suspend (VaultMediaEntity) -> File?,
+  prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onClose: () -> Unit,
   onSaveToGallery: (VaultMediaEntity) -> Unit,
   onShare: (VaultMediaEntity) -> Unit,
@@ -132,7 +138,7 @@ fun MediaViewerOverlay(
         EncryptedVideoPage(
           item = item,
           isActivePage = pagerState.currentPage == page,
-          decryptVideo = decryptVideo,
+          prepareVideoPlayback = prepareVideoPlayback,
           onToggleChrome = { chromeVisible = !chromeVisible },
         )
       } else {
@@ -274,7 +280,15 @@ fun MediaViewerOverlay(
             DetailRow("Duration", FormatUtils.formatDuration(currentItem.durationMs))
           }
           DetailRow("Added", FormatUtils.formatShortDate(currentItem.createdAt))
-          DetailRow("Encryption", "AES-256-GCM (Android Keystore)")
+          val encryptionLabel =
+            remember(currentItem.encryptedFilePath) {
+              if (VaultCrypto.isVlt2File(File(currentItem.encryptedFilePath))) {
+                "AES-256-CTR (Wrapped Key)"
+              } else {
+                "AES-256-GCM (Legacy Keystore)"
+              }
+            }
+          DetailRow("Encryption", encryptionLabel)
         }
       },
       confirmButton = {
@@ -396,48 +410,155 @@ private fun EncryptedPhotoPage(
 private fun EncryptedVideoPage(
   item: VaultMediaEntity,
   isActivePage: Boolean,
-  decryptVideo: suspend (VaultMediaEntity) -> File?,
+  prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onToggleChrome: () -> Unit,
 ) {
-  var tempFile by remember(item.id) { mutableStateOf<File?>(null) }
-  var loading by remember(item.id) { mutableStateOf(true) }
+  var source by remember(item.id) { mutableStateOf<VideoPlaybackSource?>(null) }
+  var loadingSource by remember(item.id) { mutableStateOf(true) }
+  var isBuffering by remember(item.id) { mutableStateOf(false) }
   var loadError by remember(item.id) { mutableStateOf(false) }
-  var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
-  var isPlaying by remember { mutableStateOf(false) }
-  var positionMs by remember { mutableLongStateOf(0L) }
-  var durationMs by remember { mutableLongStateOf(item.durationMs) }
+  var isPrepared by remember(item.id) { mutableStateOf(false) }
+  var isPlaying by remember(item.id) { mutableStateOf(false) }
+  var positionMs by remember(item.id) { mutableLongStateOf(0L) }
+  var durationMs by remember(item.id) { mutableLongStateOf(item.durationMs) }
+
+  var textureViewRef by remember(item.id) { mutableStateOf<TextureView?>(null) }
+  var mediaPlayerRef by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
+  var videoSurfaceRef by remember(item.id) { mutableStateOf<Surface?>(null) }
+
+  fun applyFitTransform(tv: TextureView, videoW: Int, videoH: Int) {
+    if (videoW <= 0 || videoH <= 0 || tv.width <= 0 || tv.height <= 0) return
+    val viewW = tv.width.toFloat()
+    val viewH = tv.height.toFloat()
+    val videoAspect = videoW.toFloat() / videoH.toFloat()
+    val viewAspect = viewW / viewH
+
+    var scaleX = 1f
+    var scaleY = 1f
+    if (videoAspect > viewAspect) {
+      scaleY = viewAspect / videoAspect
+    } else {
+      scaleX = videoAspect / viewAspect
+    }
+
+    val matrix = Matrix()
+    matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
+    tv.setTransform(matrix)
+  }
 
   LaunchedEffect(item.id, isActivePage) {
     if (!isActivePage) {
-      videoViewRef?.pause()
+      try {
+        if (mediaPlayerRef?.isPlaying == true) mediaPlayerRef?.pause()
+      } catch (_: Exception) {
+        // Ignore invalid state
+      }
       isPlaying = false
       return@LaunchedEffect
     }
-    if (tempFile == null) {
-      loading = true
+    if (source == null) {
+      loadingSource = true
       loadError = false
-      val file = decryptVideo(item)
-      tempFile = file
-      loading = false
-      loadError = file == null
+      val prepared = prepareVideoPlayback(item)
+      source = prepared
+      loadingSource = false
+      loadError = prepared == null
+    } else if (isPrepared) {
+      try {
+        mediaPlayerRef?.start()
+        isPlaying = true
+      } catch (_: Exception) {
+        // Ignore invalid state
+      }
+    }
+  }
+
+  // Attach MediaPlayer as soon as both Surface and PlaybackSource are ready
+  LaunchedEffect(source, videoSurfaceRef) {
+    val activeSource = source ?: return@LaunchedEffect
+    val surface = videoSurfaceRef ?: return@LaunchedEffect
+    if (mediaPlayerRef != null) return@LaunchedEffect
+
+    isBuffering = true
+    try {
+      val mp =
+        MediaPlayer().apply {
+          setSurface(surface)
+          isLooping = true
+          when (activeSource) {
+            is VideoPlaybackSource.StreamingSource -> setDataSource(activeSource.dataSource)
+            is VideoPlaybackSource.LegacyTempFile -> setDataSource(activeSource.file.absolutePath)
+          }
+          setOnVideoSizeChangedListener { _, w, h ->
+            textureViewRef?.let { tv -> applyFitTransform(tv, w, h) }
+          }
+          setOnInfoListener { _, what, _ ->
+            when (what) {
+              MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
+              MediaPlayer.MEDIA_INFO_BUFFERING_END,
+              MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> isBuffering = false
+            }
+            false
+          }
+          setOnPreparedListener { player ->
+            isPrepared = true
+            isBuffering = false
+            durationMs = player.duration.toLong().coerceAtLeast(item.durationMs)
+            textureViewRef?.let { tv -> applyFitTransform(tv, player.videoWidth, player.videoHeight) }
+            if (isActivePage) {
+              player.start()
+              isPlaying = true
+            }
+          }
+          setOnErrorListener { _, _, _ ->
+            isBuffering = false
+            loadError = true
+            true
+          }
+          prepareAsync()
+        }
+      mediaPlayerRef = mp
+    } catch (_: Exception) {
+      isBuffering = false
+      loadError = true
     }
   }
 
   DisposableEffect(item.id) {
     onDispose {
-      videoViewRef?.stopPlayback()
-      tempFile?.delete()
+      try {
+        mediaPlayerRef?.stop()
+      } catch (_: Exception) {
+        // Ignore
+      }
+      try {
+        mediaPlayerRef?.release()
+      } catch (_: Exception) {
+        // Ignore
+      }
+      mediaPlayerRef = null
+      videoSurfaceRef?.release()
+      videoSurfaceRef = null
+      when (val s = source) {
+        is VideoPlaybackSource.StreamingSource -> s.dataSource.close()
+        is VideoPlaybackSource.LegacyTempFile -> s.file.delete()
+        null -> Unit
+      }
     }
   }
 
-  LaunchedEffect(isPlaying, videoViewRef) {
+  LaunchedEffect(isPlaying, mediaPlayerRef) {
     while (isPlaying) {
-      val vv = videoViewRef
-      if (vv != null) {
-        positionMs = vv.currentPosition.toLong()
-        if (vv.duration > 0) durationMs = vv.duration.toLong()
+      val mp = mediaPlayerRef
+      if (mp != null) {
+        try {
+          positionMs = mp.currentPosition.toLong()
+          if (mp.duration > 0) durationMs = mp.duration.toLong()
+        } catch (_: Exception) {
+          break
+        }
       }
-      delay(250)
+      delay(200)
     }
   }
 
@@ -448,40 +569,52 @@ private fun EncryptedVideoPage(
     contentAlignment = Alignment.Center,
   ) {
     when {
-      loading -> {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          CircularProgressIndicator(color = TealAccent)
-          Spacer(modifier = Modifier.height(10.dp))
-          Text(
-            text = "Decrypting video…",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-          )
-        }
-      }
       loadError -> {
         Text("Could not play this video.", color = RoseDanger)
       }
-      tempFile != null -> {
-        val file = tempFile!!
+      source != null -> {
         AndroidView(
           factory = { ctx ->
-            VideoView(ctx).apply {
-              setVideoURI(Uri.fromFile(file))
-              setOnPreparedListener { mp ->
-                mp.isLooping = true
-                durationMs = mp.duration.toLong()
-                start()
-                isPlaying = true
-              }
-              setOnCompletionListener { isPlaying = false }
-              videoViewRef = this
+            TextureView(ctx).apply {
+              surfaceTextureListener =
+                object : TextureView.SurfaceTextureListener {
+                  override fun onSurfaceTextureAvailable(
+                    st: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                  ) {
+                    videoSurfaceRef = Surface(st)
+                  }
+
+                  override fun onSurfaceTextureSizeChanged(
+                    st: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                  ) {
+                    val mp = mediaPlayerRef
+                    if (mp != null) applyFitTransform(this@apply, mp.videoWidth, mp.videoHeight)
+                  }
+
+                  override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                    mediaPlayerRef?.setSurface(null)
+                    videoSurfaceRef?.release()
+                    videoSurfaceRef = null
+                    return true
+                  }
+
+                  override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                }
+              textureViewRef = this
             }
           },
           modifier = Modifier.fillMaxSize(),
         )
 
-        // Centered Play/Pause & Bottom Scrubber
+        if (isBuffering || !isPrepared) {
+          CircularProgressIndicator(color = TealAccent)
+        }
+
+        // Bottom Scrubber & Controls
         Column(
           modifier =
             Modifier.align(Alignment.BottomCenter)
@@ -500,12 +633,13 @@ private fun EncryptedVideoPage(
             ) {
               IconButton(
                 onClick = {
-                  val vv = videoViewRef ?: return@IconButton
-                  if (vv.isPlaying) {
-                    vv.pause()
+                  val mp = mediaPlayerRef ?: return@IconButton
+                  if (!isPrepared) return@IconButton
+                  if (mp.isPlaying) {
+                    mp.pause()
                     isPlaying = false
                   } else {
-                    vv.start()
+                    mp.start()
                     isPlaying = true
                   }
                 },
@@ -524,7 +658,13 @@ private fun EncryptedVideoPage(
                 value = positionMs.toFloat().coerceIn(0f, safeMax),
                 onValueChange = { value ->
                   positionMs = value.toLong()
-                  videoViewRef?.seekTo(value.toInt())
+                  if (isPrepared) {
+                    try {
+                      mediaPlayerRef?.seekTo(value.toInt())
+                    } catch (_: Exception) {
+                      // Ignore
+                    }
+                  }
                 },
                 valueRange = 0f..safeMax,
                 colors =
@@ -544,6 +684,17 @@ private fun EncryptedVideoPage(
               )
             }
           }
+        }
+      }
+      loadingSource -> {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          CircularProgressIndicator(color = TealAccent)
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = "Preparing video…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+          )
         }
       }
     }

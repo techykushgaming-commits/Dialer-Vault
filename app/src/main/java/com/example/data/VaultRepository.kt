@@ -16,9 +16,11 @@ import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultDatabase
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultNoteEntity
+import com.example.data.db.VaultSuperCategoryEntity
+import com.example.security.EncryptedVideoDataSource
 import com.example.security.VaultCrypto
+import com.example.security.VaultPreferences
 import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -28,12 +30,23 @@ import kotlinx.coroutines.withContext
  * Coordinates encrypted on-device media storage (AES-256-GCM inside app-private filesDir),
  * in-memory bitmap caching, ephemeral playback/share files, and Room metadata persistence.
  */
+sealed interface VideoPlaybackSource {
+  data class StreamingSource(val dataSource: EncryptedVideoDataSource) : VideoPlaybackSource
+
+  data class LegacyTempFile(val file: File) : VideoPlaybackSource
+}
+
 class VaultRepository(private val context: Context) {
   private val db = VaultDatabase.getInstance(context)
+  private val superCategoryDao = db.superCategoryDao()
   private val albumDao = db.albumDao()
   private val mediaDao = db.mediaDao()
   private val noteDao = db.noteDao()
   private val dialHistoryDao = db.dialHistoryDao()
+
+  init {
+    VaultCrypto.attachPreferences(VaultPreferences(context.applicationContext))
+  }
 
   private val mediaDir: File =
     File(context.filesDir, "vault_media").apply {
@@ -53,6 +66,9 @@ class VaultRepository(private val context: Context) {
     object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
       override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+
+  fun observeSuperCategories(scope: String): Flow<List<VaultSuperCategoryEntity>> =
+    superCategoryDao.observeSuperCategories(scope)
 
   fun observeAlbums(scope: String): Flow<List<VaultAlbumEntity>> = albumDao.observeAlbums(scope)
 
@@ -76,12 +92,44 @@ class VaultRepository(private val context: Context) {
 
   suspend fun clearDialHistory() = withContext(Dispatchers.IO) { dialHistoryDao.clearAll() }
 
-  suspend fun createAlbum(name: String, scope: String, accentIndex: Int = 0): Long =
+  suspend fun createSuperCategory(name: String, scope: String, accentIndex: Int = 0): Long =
     withContext(Dispatchers.IO) {
-      albumDao.insertAlbum(
-        VaultAlbumEntity(name = name.trim(), vaultScope = scope, accentIndex = accentIndex)
+      superCategoryDao.insertSuperCategory(
+        VaultSuperCategoryEntity(name = name.trim(), vaultScope = scope, accentIndex = accentIndex)
       )
     }
+
+  suspend fun renameSuperCategory(id: Long, name: String) =
+    withContext(Dispatchers.IO) { superCategoryDao.renameSuperCategory(id, name.trim()) }
+
+  suspend fun deleteSuperCategory(superCategoryId: Long) =
+    withContext(Dispatchers.IO) {
+      albumDao.clearSuperCategoryReference(superCategoryId)
+      superCategoryDao.deleteSuperCategoryById(superCategoryId)
+    }
+
+  suspend fun createAlbum(
+    name: String,
+    scope: String,
+    superCategoryId: Long? = null,
+    accentIndex: Int = 0,
+  ): Long =
+    withContext(Dispatchers.IO) {
+      albumDao.insertAlbum(
+        VaultAlbumEntity(
+          name = name.trim(),
+          vaultScope = scope,
+          superCategoryId = superCategoryId,
+          accentIndex = accentIndex,
+        )
+      )
+    }
+
+  suspend fun renameAlbum(albumId: Long, name: String) =
+    withContext(Dispatchers.IO) { albumDao.renameAlbum(albumId, name.trim()) }
+
+  suspend fun moveAlbumToSuperCategory(albumId: Long, superCategoryId: Long?) =
+    withContext(Dispatchers.IO) { albumDao.moveAlbumToSuperCategory(albumId, superCategoryId) }
 
   suspend fun deleteAlbum(albumId: Long) =
     withContext(Dispatchers.IO) {
@@ -183,13 +231,21 @@ class VaultRepository(private val context: Context) {
       bitmap
     }
 
-  suspend fun decryptVideoToTempFile(item: VaultMediaEntity): File? =
+  suspend fun prepareVideoPlayback(item: VaultMediaEntity): VideoPlaybackSource? =
     withContext(Dispatchers.IO) {
       clearStreamCache()
+      val encryptedFile = File(item.encryptedFilePath)
+      if (!encryptedFile.exists()) return@withContext null
+      if (VaultCrypto.isVlt2File(encryptedFile)) {
+        EncryptedVideoDataSource.open(encryptedFile)?.let {
+          return@withContext VideoPlaybackSource.StreamingSource(it)
+        }
+        return@withContext null
+      }
       val ext = extensionFromMime(item.mimeType, item.isVideo)
       val tempFile = File(streamCacheDir, "play_${item.id}.$ext")
-      val ok = VaultCrypto.decryptFileToFile(File(item.encryptedFilePath), tempFile)
-      if (ok) tempFile else null
+      val ok = VaultCrypto.decryptFileToFile(encryptedFile, tempFile)
+      if (ok) VideoPlaybackSource.LegacyTempFile(tempFile) else null
     }
 
   suspend fun createShareUri(item: VaultMediaEntity): Uri? =
@@ -215,6 +271,7 @@ class VaultRepository(private val context: Context) {
         val ext = extensionFromMime(item.mimeType, item.isVideo)
         val fileName =
           if (item.displayName.contains('.')) item.displayName else "${item.displayName}.$ext"
+        val encryptedFile = File(item.encryptedFilePath)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           val collection =
@@ -234,16 +291,14 @@ class VaultRepository(private val context: Context) {
               put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
           val outUri = resolver.insert(collection, values) ?: return@withContext false
-          val tempDecrypted = File(streamCacheDir, "export_${UUID.randomUUID()}.$ext")
-          val decrypted = VaultCrypto.decryptFileToFile(File(item.encryptedFilePath), tempDecrypted)
+          val decrypted =
+            resolver.openOutputStream(outUri)?.use { out ->
+              VaultCrypto.decryptFileToStream(encryptedFile, out)
+            } ?: false
           if (!decrypted) {
             resolver.delete(outUri, null, null)
             return@withContext false
           }
-          resolver.openOutputStream(outUri)?.use { out ->
-            tempDecrypted.inputStream().use { inp -> inp.copyTo(out) }
-          }
-          tempDecrypted.delete()
           values.clear()
           values.put(MediaStore.MediaColumns.IS_PENDING, 0)
           resolver.update(outUri, values, null, null)
@@ -255,7 +310,7 @@ class VaultRepository(private val context: Context) {
             ) ?: return@withContext false
           dir.mkdirs()
           val dest = File(dir, fileName)
-          VaultCrypto.decryptFileToFile(File(item.encryptedFilePath), dest)
+          VaultCrypto.decryptFileToFile(encryptedFile, dest)
         }
       } catch (_: Exception) {
         false
@@ -334,6 +389,7 @@ class VaultRepository(private val context: Context) {
     fullImageCache.evictAll()
     clearStreamCache()
     clearShareCache()
+    VaultCrypto.clearSessionKey()
   }
 
   fun clearStreamCache() {
