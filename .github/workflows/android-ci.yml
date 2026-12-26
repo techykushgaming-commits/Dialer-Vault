@@ -86,30 +86,14 @@ jobs:
           retention-days: 30
 
   release:
-    name: Build Release APK & AAB
+    name: Build Unsigned Release APK & AAB
     runs-on: ubuntu-latest
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dialer-vault' }}
 
     steps:
-      - name: Check signing secrets
-        id: check_secrets
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-            echo "Release signing secrets configured."
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured; building release APK with fallback key."
-          fi
-
       - name: Checkout repository
         uses: actions/checkout@v6
 
@@ -133,81 +117,32 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
-      - name: Prepare fallback signing key if needed
-        if: steps.check_secrets.outputs.configured != 'true'
-        run: |
-          keytool -genkeypair -noprompt \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -keystore "$RUNNER_TEMP/test-signing-key.jks" \
-            -storepass android \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/test-signing-key.jks" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
-
-      - name: Decode upload keystore
-        if: steps.check_secrets.outputs.configured == 'true'
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dialer-vault-signing.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/dialer-vault-signing.jks" >> "$GITHUB_ENV"
-
-      - name: Build Release APK & AAB
+      - name: Build Unsigned Release APK & AAB
         run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
-      - name: Upload Release APK
-        if: steps.check_secrets.outputs.configured == 'true'
+      - name: Upload Unsigned Release APK
         uses: actions/upload-artifact@v7
         with:
-          name: dialer-vault-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: dialer-vault-unsigned-release-apk
+          path: app/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload Test Release APK
-        if: steps.check_secrets.outputs.configured != 'true'
+      - name: Upload Unsigned Release AAB
         uses: actions/upload-artifact@v7
         with:
-          name: dialer-vault-test-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Release AAB
-        if: steps.check_secrets.outputs.configured == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: dialer-vault-release-aab
+          name: dialer-vault-unsigned-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && steps.check_secrets.outputs.configured == 'true'
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            app/build/outputs/apk/release/*.apk \
+            app/build/outputs/apk/release/*-unsigned.apk \
             app/build/outputs/bundle/release/*.aab \
-            --title "Dialer Vault $GITHUB_REF_NAME" \
+            --title "Dialer Vault $GITHUB_REF_NAME (Unsigned)" \
             --generate-notes
-
-      - name: Publish Test GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && steps.check_secrets.outputs.configured != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          apk="Dialer-Vault-${GITHUB_REF_NAME}-release.apk"
-          cp app/build/outputs/apk/release/*.apk "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" \
-            --title "Dialer Vault $GITHUB_REF_NAME" \
-            --generate-notes
-
-      - name: Remove temporary keystores
-        if: always()
-        run: rm -f "$RUNNER_TEMP/dialer-vault-signing.jks" "$RUNNER_TEMP/test-signing-key.jks"

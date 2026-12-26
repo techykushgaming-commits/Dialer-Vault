@@ -45,9 +45,8 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // Unsigned release build so you can sign it yourself with your custom keystore
+      signingConfig = null
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
