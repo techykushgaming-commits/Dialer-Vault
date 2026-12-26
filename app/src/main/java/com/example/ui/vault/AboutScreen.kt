@@ -141,10 +141,10 @@ fun AboutScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Box(
-            modifier = Modifier.size(132.dp).clip(CircleShape),
+            modifier = Modifier.size(176.dp).clip(CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            DialerIconArtwork(option = activeIcon, size = 132.dp)
+            DialerIconArtwork(option = activeIcon, size = 176.dp)
           }
           Spacer(modifier = Modifier.height(14.dp))
           Text(
