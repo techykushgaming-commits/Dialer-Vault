@@ -125,6 +125,8 @@
     <string name="viewer_restore">Restore</string>
     <string name="viewer_play_cd">Play video</string>
     <string name="viewer_pause_cd">Pause video</string>
+    <string name="viewer_rewind_10_cd">Rewind 10 seconds</string>
+    <string name="viewer_forward_10_cd">Forward 10 seconds</string>
     <string name="viewer_play_audio_cd">Play audio</string>
     <string name="viewer_pause_audio_cd">Pause audio</string>
     <string name="viewer_preparing_audio">Preparing audio…</string>
@@ -205,6 +207,13 @@
     <string name="settings_haptics_desc">Subtle tactile click on keypad presses</string>
     <string name="settings_swipe_videos">Swipe between videos</string>
     <string name="settings_swipe_videos_desc">Swipe sideways in the player to switch to the next video</string>
+    <string name="settings_section_items_preview">Items Preview</string>
+    <string name="settings_default_grid_view">Grid layout</string>
+    <string name="settings_default_grid_view_desc">Display vault items as thumbnail tiles instead of a list</string>
+    <string name="settings_show_item_badges">Show badges &amp; file names</string>
+    <string name="settings_show_item_badges_desc">Display duration overlays and file names on grid tiles</string>
+    <string name="settings_autoplay_videos">Auto-play videos</string>
+    <string name="settings_autoplay_videos_desc">Start playing videos automatically when opened in the viewer</string>
     <string name="settings_secret_code">Real dialer trigger</string>
     <string name="settings_secret_code_off">Off · Tap to configure</string>
     <string name="settings_secret_code_mode_off">Off</string>

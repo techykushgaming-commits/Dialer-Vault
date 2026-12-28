@@ -96,6 +96,7 @@ data class VaultUiState(
   val selectedSuperCategoryId: Long? = null,
   val openedCategoryId: Long? = null,
   val albumCovers: Map<Long, String> = emptyMap(),
+  val categoryOrder: List<Long> = emptyList(),
   val isGridView: Boolean = true,
   val selectedMediaIds: Set<Long> = emptySet(),
   val activeViewerMediaId: Long? = null,
@@ -103,10 +104,12 @@ data class VaultUiState(
   val isImporting: Boolean = false,
   val editingNote: VaultNoteEntity? = null,
   val isCreatingNote: Boolean = false,
-  val blockScreenshots: Boolean = true,
+  val blockScreenshots: Boolean = false,
   val autoLockOnBackground: Boolean = true,
   val hapticsEnabled: Boolean = true,
   val swipeToNextVideo: Boolean = true,
+  val showItemBadges: Boolean = true,
+  val autoPlayVideos: Boolean = true,
   val dialerTriggerMode: DialerTriggerMode = DialerTriggerMode.OFF,
   val secretDialerCode: String = DialerSecretCodeReceiver.DEFAULT_CODE,
   val facedownLockEnabled: Boolean = false,
@@ -123,6 +126,7 @@ data class VaultUiState(
   val securityQuestion: String? = null,
   val availableSims: List<SimAccountOption> = emptyList(),
   val selectedSimSlot: Int = 0,
+  val removeTaskOnBackground: Boolean = true,
 ) {
   val currentScope: String
     get() = (screen as? AppScreen.Vault)?.scope ?: SCOPE_MAIN
@@ -161,6 +165,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         blockScreenshots = prefs.blockScreenshots,
         autoLockOnBackground = prefs.autoLockOnBackground,
         hapticsEnabled = prefs.hapticsEnabled,
+        isGridView = prefs.defaultGridView,
+        showItemBadges = prefs.showItemBadges,
+        autoPlayVideos = prefs.autoPlayVideos,
         swipeToNextVideo = prefs.swipeToNextVideo,
         dialerTriggerMode = prefs.dialerTriggerMode,
         secretDialerCode = prefs.secretDialerCode,
@@ -176,9 +183,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         hasDecoyPin = initialDecoyPins.isNotEmpty(),
         decoyPins = initialDecoyPins,
         albumCovers = prefs.getAlbumCovers(),
+        categoryOrder = prefs.getCategoryOrder(VaultUiState.SCOPE_MAIN),
         securityQuestion = prefs.getSecurityQuestion(),
         availableSims = SimSlotManager.loadAvailableSims(application),
         selectedSimSlot = prefs.preferredSimSlot,
+        removeTaskOnBackground = prefs.removeTaskOnBackground,
       )
     )
   val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
@@ -385,6 +394,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             screen = AppScreen.Vault(VaultUiState.SCOPE_MAIN),
             vaultTab = VaultTab.VAULT,
             showPostSetupRecoveryPrompt = true,
+            categoryOrder = prefs.getCategoryOrder(VaultUiState.SCOPE_MAIN),
           )
         }
         return DialCallResult.HandledInternally
@@ -448,6 +458,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         editingNote = null,
         isCreatingNote = false,
         albumCovers = prefs.getAlbumCovers(),
+        categoryOrder = prefs.getCategoryOrder(scope),
       )
     }
   }
@@ -535,7 +546,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun toggleGridView() {
-    _uiState.update { it.copy(isGridView = !it.isGridView) }
+    val next = !_uiState.value.isGridView
+    prefs.defaultGridView = next
+    _uiState.update { it.copy(isGridView = next) }
+  }
+
+  fun setGridView(enabled: Boolean) {
+    prefs.defaultGridView = enabled
+    _uiState.update { it.copy(isGridView = enabled) }
   }
 
   fun toggleMediaSelection(id: Long) {
@@ -673,15 +691,26 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(albumCovers = prefs.getAlbumCovers()) }
   }
 
+  fun reorderCategories(orderedIds: List<Long>) {
+    val scope = _uiState.value.currentScope
+    val cleaned = orderedIds.distinct()
+    prefs.setCategoryOrder(scope, cleaned)
+    _uiState.update { it.copy(categoryOrder = cleaned) }
+  }
+
   fun deleteAlbum(albumId: Long) {
     viewModelScope.launch {
+      val scope = _uiState.value.currentScope
       repository.deleteAlbum(albumId)
       prefs.setAlbumCover(albumId, null)
+      val updatedOrder = prefs.getCategoryOrder(scope).filterNot { it == albumId }
+      prefs.setCategoryOrder(scope, updatedOrder)
       val updatedCovers = prefs.getAlbumCovers()
       _uiState.update { state ->
         state.copy(
           openedCategoryId = if (state.openedCategoryId == albumId) null else state.openedCategoryId,
           albumCovers = updatedCovers,
+          categoryOrder = updatedOrder,
         )
       }
       emitMessage("Category removed")
@@ -936,6 +965,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(autoLockOnBackground = enabled) }
   }
 
+  fun setRemoveTaskOnBackground(enabled: Boolean) {
+    prefs.removeTaskOnBackground = enabled
+    _uiState.update { it.copy(removeTaskOnBackground = enabled) }
+  }
+
   fun setHapticsEnabled(enabled: Boolean) {
     prefs.hapticsEnabled = enabled
     _uiState.update { it.copy(hapticsEnabled = enabled) }
@@ -944,6 +978,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun setSwipeToNextVideo(enabled: Boolean) {
     prefs.swipeToNextVideo = enabled
     _uiState.update { it.copy(swipeToNextVideo = enabled) }
+  }
+
+  fun setShowItemBadges(enabled: Boolean) {
+    prefs.showItemBadges = enabled
+    _uiState.update { it.copy(showItemBadges = enabled) }
+  }
+
+  fun setAutoPlayVideos(enabled: Boolean) {
+    prefs.autoPlayVideos = enabled
+    _uiState.update { it.copy(autoPlayVideos = enabled) }
   }
 
   fun setDialerTriggerMode(mode: DialerTriggerMode) {

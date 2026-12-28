@@ -38,13 +38,16 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.NoPhotography
 import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
@@ -126,6 +129,9 @@ fun VaultSettingsTab(
   onToggleAutoLock: (Boolean) -> Unit,
   onToggleHaptics: (Boolean) -> Unit,
   onToggleSwipeVideos: (Boolean) -> Unit,
+  onToggleDefaultGridView: (Boolean) -> Unit,
+  onToggleShowItemBadges: (Boolean) -> Unit,
+  onToggleAutoPlayVideos: (Boolean) -> Unit,
   onSetDialerTriggerMode: (DialerTriggerMode) -> Unit,
   onSetSecretDialerCode: (String) -> Unit,
   onToggleFacedownLock: (Boolean) -> Unit,
@@ -137,6 +143,7 @@ fun VaultSettingsTab(
   onSetAppLockMode: (AppLockMode) -> Unit,
   onSetAppLockEnabled: (Boolean) -> Unit,
   onToggleLockedApp: (String) -> Unit,
+  onToggleRemoveTaskOnBackground: (Boolean) -> Unit,
   onExternalLaunch: () -> Unit,
   onLockNow: () -> Unit,
 ) {
@@ -417,22 +424,22 @@ fun VaultSettingsTab(
     }
     item {
       SettingsToggleCard(
+        icon = Icons.Outlined.CleaningServices,
+        title = "Auto-clear from Recents",
+        subtitle = "Clears the app from recent tasks list when backgrounded",
+        checked = state.removeTaskOnBackground,
+        onCheckedChange = onToggleRemoveTaskOnBackground,
+        testTag = "settings_toggle_remove_task",
+      )
+    }
+    item {
+      SettingsToggleCard(
         icon = Icons.Outlined.Vibration,
         title = stringResource(R.string.settings_haptics),
         subtitle = stringResource(R.string.settings_haptics_desc),
         checked = state.hapticsEnabled,
         onCheckedChange = onToggleHaptics,
         testTag = "settings_toggle_haptics",
-      )
-    }
-    item {
-      SettingsToggleCard(
-        icon = Icons.Outlined.Swipe,
-        title = stringResource(R.string.settings_swipe_videos),
-        subtitle = stringResource(R.string.settings_swipe_videos_desc),
-        checked = state.swipeToNextVideo,
-        onCheckedChange = onToggleSwipeVideos,
-        testTag = "settings_toggle_swipe_videos",
       )
     }
     item {
@@ -470,6 +477,51 @@ fun VaultSettingsTab(
           }
         },
         testTag = "settings_toggle_device_admin",
+      )
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(4.dp))
+      SectionHeader(stringResource(R.string.settings_section_items_preview))
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.GridView,
+        title = stringResource(R.string.settings_default_grid_view),
+        subtitle = stringResource(R.string.settings_default_grid_view_desc),
+        checked = state.isGridView,
+        onCheckedChange = onToggleDefaultGridView,
+        testTag = "settings_toggle_grid_view",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.Label,
+        title = stringResource(R.string.settings_show_item_badges),
+        subtitle = stringResource(R.string.settings_show_item_badges_desc),
+        checked = state.showItemBadges,
+        onCheckedChange = onToggleShowItemBadges,
+        testTag = "settings_toggle_item_badges",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.PlayCircle,
+        title = stringResource(R.string.settings_autoplay_videos),
+        subtitle = stringResource(R.string.settings_autoplay_videos_desc),
+        checked = state.autoPlayVideos,
+        onCheckedChange = onToggleAutoPlayVideos,
+        testTag = "settings_toggle_autoplay_videos",
+      )
+    }
+    item {
+      SettingsToggleCard(
+        icon = Icons.Outlined.Swipe,
+        title = stringResource(R.string.settings_swipe_videos),
+        subtitle = stringResource(R.string.settings_swipe_videos_desc),
+        checked = state.swipeToNextVideo,
+        onCheckedChange = onToggleSwipeVideos,
+        testTag = "settings_toggle_swipe_videos",
       )
     }
 

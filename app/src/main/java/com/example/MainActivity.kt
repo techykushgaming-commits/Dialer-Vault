@@ -254,6 +254,7 @@ class MainActivity : FragmentActivity() {
                   onRenameAlbum = viewModel::renameAlbum,
                   onSetAlbumCover = viewModel::setAlbumCover,
                   onMoveAlbumToSuperCategory = viewModel::moveAlbumToSuperCategory,
+                  onReorderCategories = viewModel::reorderCategories,
                   onDeleteAlbum = viewModel::deleteAlbum,
                   onToggleGridView = viewModel::toggleGridView,
                   onOpenMedia = viewModel::openMediaViewer,
@@ -284,6 +285,9 @@ class MainActivity : FragmentActivity() {
                   onToggleAutoLock = viewModel::setAutoLockOnBackground,
                   onToggleHaptics = viewModel::setHapticsEnabled,
                   onToggleSwipeVideos = viewModel::setSwipeToNextVideo,
+                  onToggleDefaultGridView = viewModel::setGridView,
+                  onToggleShowItemBadges = viewModel::setShowItemBadges,
+                  onToggleAutoPlayVideos = viewModel::setAutoPlayVideos,
                   onSetDialerTriggerMode = viewModel::setDialerTriggerMode,
                   onSetSecretDialerCode = viewModel::setSecretDialerCode,
                   onToggleFacedownLock = { enabled ->
@@ -333,6 +337,7 @@ class MainActivity : FragmentActivity() {
                     }
                   },
                   onToggleLockedApp = viewModel::toggleLockedApp,
+                  onToggleRemoveTaskOnBackground = viewModel::setRemoveTaskOnBackground,
                   onExternalLaunch = viewModel::markExternalActivityLaunch,
                 )
               }
@@ -352,7 +357,7 @@ class MainActivity : FragmentActivity() {
     super.onStop()
     if (isChangingConfigurations) return
     val shouldRemoveTask = viewModel.onAppBackgrounded()
-    if (shouldRemoveTask && !isFinishing) {
+    if (shouldRemoveTask && viewModel.uiState.value.removeTaskOnBackground && !isFinishing) {
       finishAndRemoveTask()
     }
   }

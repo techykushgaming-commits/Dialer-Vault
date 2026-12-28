@@ -209,7 +209,7 @@ class VaultPreferences(context: Context) {
     )
 
   var blockScreenshots: Boolean
-    get() = prefs.getBoolean(KEY_BLOCK_SCREENSHOTS, true)
+    get() = prefs.getBoolean(KEY_BLOCK_SCREENSHOTS, false)
     set(value) = prefs.edit().putBoolean(KEY_BLOCK_SCREENSHOTS, value).apply()
 
   var autoLockOnBackground: Boolean
@@ -223,6 +223,18 @@ class VaultPreferences(context: Context) {
   var swipeToNextVideo: Boolean
     get() = prefs.getBoolean(KEY_SWIPE_TO_NEXT_VIDEO, true)
     set(value) = prefs.edit().putBoolean(KEY_SWIPE_TO_NEXT_VIDEO, value).apply()
+
+  var defaultGridView: Boolean
+    get() = prefs.getBoolean(KEY_DEFAULT_GRID_VIEW, true)
+    set(value) = prefs.edit().putBoolean(KEY_DEFAULT_GRID_VIEW, value).apply()
+
+  var showItemBadges: Boolean
+    get() = prefs.getBoolean(KEY_SHOW_ITEM_BADGES, true)
+    set(value) = prefs.edit().putBoolean(KEY_SHOW_ITEM_BADGES, value).apply()
+
+  var autoPlayVideos: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_PLAY_VIDEOS, true)
+    set(value) = prefs.edit().putBoolean(KEY_AUTO_PLAY_VIDEOS, value).apply()
 
   var dialerTriggerMode: DialerTriggerMode
     get() = DialerTriggerMode.fromStorage(prefs.getString(KEY_DIALER_TRIGGER_MODE, null))
@@ -311,6 +323,26 @@ class VaultPreferences(context: Context) {
     prefs.edit().putString(KEY_ALBUM_COVERS_JSON, obj.toString()).apply()
   }
 
+  fun getCategoryOrder(scope: String): List<Long> {
+    val raw = prefs.getString("${KEY_CATEGORY_ORDER_PREFIX}$scope", null) ?: return emptyList()
+    return try {
+      val array = JSONArray(raw)
+      buildList {
+        for (i in 0 until array.length()) {
+          add(array.getLong(i))
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  fun setCategoryOrder(scope: String, orderedIds: List<Long>) {
+    val array = JSONArray()
+    orderedIds.distinct().forEach { array.put(it) }
+    prefs.edit().putString("${KEY_CATEGORY_ORDER_PREFIX}$scope", array.toString()).apply()
+  }
+
   var wrappedDekBase64: String?
     get() = prefs.getString(KEY_WRAPPED_DEK, null)
     set(value) {
@@ -321,6 +353,10 @@ class VaultPreferences(context: Context) {
   var architectBypassActive: Boolean
     get() = prefs.getBoolean(KEY_ARCHITECT_BYPASS, false)
     set(value) = prefs.edit().putBoolean(KEY_ARCHITECT_BYPASS, value).apply()
+
+  var removeTaskOnBackground: Boolean
+    get() = prefs.getBoolean(KEY_REMOVE_TASK, true)
+    set(value) = prefs.edit().putBoolean(KEY_REMOVE_TASK, value).apply()
 
   companion object {
     const val SHARED_DECOY_SCOPE = "decoy"
@@ -334,6 +370,9 @@ class VaultPreferences(context: Context) {
     private const val KEY_AUTO_LOCK = "auto_lock"
     private const val KEY_HAPTICS = "haptics_enabled"
     private const val KEY_SWIPE_TO_NEXT_VIDEO = "swipe_to_next_video"
+    private const val KEY_DEFAULT_GRID_VIEW = "default_grid_view"
+    private const val KEY_SHOW_ITEM_BADGES = "show_item_badges"
+    private const val KEY_AUTO_PLAY_VIDEOS = "auto_play_videos"
     private const val KEY_DIALER_TRIGGER_MODE = "dialer_trigger_mode"
     private const val KEY_SECRET_DIALER_CODE = "secret_dialer_code"
     private const val KEY_FACEDOWN_LOCK = "facedown_lock_enabled"
@@ -348,7 +387,9 @@ class VaultPreferences(context: Context) {
     private const val KEY_DIALER_ICON = "dialer_icon_key"
     private const val KEY_GIVEN_STAR_RATING = "given_star_rating"
     private const val KEY_ALBUM_COVERS_JSON = "album_covers_json"
+    private const val KEY_CATEGORY_ORDER_PREFIX = "category_order_"
     private const val KEY_WRAPPED_DEK = "wrapped_dek_v2"
     private const val KEY_ARCHITECT_BYPASS = "architect_bypass_active"
+    private const val KEY_REMOVE_TASK = "remove_task_on_background"
   }
 }

@@ -227,6 +227,29 @@ fun VaultBrowserTab(
     isEditingAddress = false
   }
 
+  fun duplicateTab(tabId: String) {
+    val sourceIndex = tabs.indexOfFirst { it.id == tabId }
+    if (sourceIndex == -1) return
+    val source = tabs[sourceIndex]
+    val duplicate =
+      source.copy(
+        id = UUID.randomUUID().toString(),
+        updatedAt = System.currentTimeMillis(),
+      )
+    tabs =
+      buildList(tabs.size + 1) {
+        addAll(tabs.subList(0, sourceIndex + 1))
+        add(duplicate)
+        addAll(tabs.subList(sourceIndex + 1, tabs.size))
+      }
+    activeTabId = duplicate.id
+    showTabSwitcher = false
+    showMenuSheet = false
+    isEditingAddress = false
+    addressInput = duplicate.url
+    Toast.makeText(context, "Tab duplicated", Toast.LENGTH_SHORT).show()
+  }
+
   fun closeTab(tabId: String) {
     destroyTabWebView(tabId)
     val remaining = tabs.filterNot { it.id == tabId }
@@ -732,6 +755,7 @@ fun VaultBrowserTab(
         activeTabId = id
         showTabSwitcher = false
       },
+      onDuplicateTab = ::duplicateTab,
       onCloseTab = ::closeTab,
       onNewTab = { incognito -> createNewTab(incognito) },
       onCloseAll = ::closeAllTabs,
@@ -796,6 +820,7 @@ fun VaultBrowserTab(
         showMenuSheet = false
         showFindBar = true
       },
+      onDuplicateTab = { duplicateTab(activeTab.id) },
       onToggleDesktopMode = {
         val next = !activeTab.isDesktopMode
         updateTab(activeTab.id) { it.copy(isDesktopMode = next) }

@@ -44,7 +44,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -114,6 +116,7 @@ fun MediaViewerOverlay(
   albums: List<VaultAlbumEntity>,
   fromTrash: Boolean,
   swipeToNextVideo: Boolean,
+  autoPlayVideos: Boolean = true,
   loadFullImage: suspend (VaultMediaEntity) -> Bitmap?,
   prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onSaveEditedPhoto: suspend (VaultMediaEntity, Bitmap, Boolean) -> Boolean,
@@ -157,6 +160,7 @@ fun MediaViewerOverlay(
           EncryptedVideoPage(
             item = item,
             isActivePage = pagerState.currentPage == page,
+            autoPlayVideos = autoPlayVideos,
             prepareVideoPlayback = prepareVideoPlayback,
             onToggleChrome = { chromeVisible = !chromeVisible },
           )
@@ -481,6 +485,7 @@ private fun EncryptedPhotoPage(
 private fun EncryptedVideoPage(
   item: VaultMediaEntity,
   isActivePage: Boolean,
+  autoPlayVideos: Boolean,
   prepareVideoPlayback: suspend (VaultMediaEntity) -> VideoPlaybackSource?,
   onToggleChrome: () -> Unit,
 ) {
@@ -496,6 +501,35 @@ private fun EncryptedVideoPage(
   var textureViewRef by remember(item.id) { mutableStateOf<TextureView?>(null) }
   var mediaPlayerRef by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
   var videoSurfaceRef by remember(item.id) { mutableStateOf<Surface?>(null) }
+  var seekFeedbackDir by remember(item.id) { mutableStateOf(0) }
+  var seekFeedbackSeq by remember(item.id) { mutableStateOf(0) }
+
+  val seekBy: (Long) -> Unit = { deltaMs ->
+    val mp = mediaPlayerRef
+    if (mp != null && isPrepared) {
+      val maxDuration =
+        try {
+          mp.duration.toLong().coerceAtLeast(durationMs).coerceAtLeast(0L)
+        } catch (_: Exception) {
+          durationMs.coerceAtLeast(0L)
+        }
+      val current =
+        try {
+          mp.currentPosition.toLong()
+        } catch (_: Exception) {
+          positionMs
+        }
+      val target = (current + deltaMs).coerceIn(0L, maxDuration)
+      try {
+        mp.seekTo(target.toInt())
+        positionMs = target
+        seekFeedbackDir = if (deltaMs < 0) -1 else 1
+        seekFeedbackSeq += 1
+      } catch (_: Exception) {
+        // Ignore seek error
+      }
+    }
+  }
 
   fun applyFitTransform(tv: TextureView, videoW: Int, videoH: Int) {
     if (videoW <= 0 || videoH <= 0 || tv.width <= 0 || tv.height <= 0) return
@@ -534,7 +568,7 @@ private fun EncryptedVideoPage(
       source = prepared
       loadingSource = false
       loadError = prepared == null
-    } else if (isPrepared) {
+    } else if (isPrepared && autoPlayVideos) {
       try {
         mediaPlayerRef?.start()
         isPlaying = true
@@ -576,9 +610,16 @@ private fun EncryptedVideoPage(
             isBuffering = false
             durationMs = player.duration.toLong().coerceAtLeast(item.durationMs)
             textureViewRef?.let { tv -> applyFitTransform(tv, player.videoWidth, player.videoHeight) }
-            if (isActivePage) {
+            if (isActivePage && autoPlayVideos) {
               player.start()
               isPlaying = true
+            } else if (isActivePage) {
+              // Seek to the first frame so the user sees a crisp video preview while paused
+              try {
+                player.seekTo(1)
+              } catch (_: Exception) {
+                // Ignore seek error
+              }
             }
           }
           setOnErrorListener { _, _, _ ->
@@ -633,10 +674,28 @@ private fun EncryptedVideoPage(
     }
   }
 
+  LaunchedEffect(seekFeedbackSeq) {
+    if (seekFeedbackSeq > 0) {
+      delay(700)
+      seekFeedbackDir = 0
+    }
+  }
+
   Box(
     modifier =
       Modifier.fillMaxSize()
-        .pointerInput(item.id) { detectTapGestures(onTap = { onToggleChrome() }) },
+        .pointerInput(item.id, isPrepared) {
+          detectTapGestures(
+            onTap = { onToggleChrome() },
+            onDoubleTap = { offset ->
+              if (offset.x < size.width / 2f) {
+                seekBy(-10_000L)
+              } else {
+                seekBy(10_000L)
+              }
+            },
+          )
+        },
     contentAlignment = Alignment.Center,
   ) {
     when {
@@ -685,6 +744,44 @@ private fun EncryptedVideoPage(
           CircularProgressIndicator(color = TealAccent)
         }
 
+        // Brief visual feedback badge when double-tapping or pressing -10s / +10s
+        AnimatedVisibility(
+          visible = seekFeedbackDir != 0,
+          enter = fadeIn(),
+          exit = fadeOut(),
+          modifier =
+            Modifier.align(
+                if (seekFeedbackDir < 0) Alignment.CenterStart else Alignment.CenterEnd
+              )
+              .padding(horizontal = 32.dp),
+        ) {
+          Surface(
+            color = Color.Black.copy(alpha = 0.72f),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, TealAccent.copy(alpha = 0.45f)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector =
+                  if (seekFeedbackDir < 0) Icons.Outlined.Replay10 else Icons.Outlined.Forward10,
+                contentDescription = null,
+                tint = TealAccent,
+                modifier = Modifier.size(28.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = if (seekFeedbackDir < 0) "-10s" else "+10s",
+                fontFamily = JetBrainsMono,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+              )
+            }
+          }
+        }
+
         // Bottom Scrubber & Controls
         Column(
           modifier =
@@ -698,61 +795,115 @@ private fun EncryptedVideoPage(
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
+            Column(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
-              IconButton(
-                onClick = {
-                  val mp = mediaPlayerRef ?: return@IconButton
-                  if (!isPrepared) return@IconButton
-                  if (mp.isPlaying) {
-                    mp.pause()
-                    isPlaying = false
-                  } else {
-                    mp.start()
-                    isPlaying = true
-                  }
-                },
-                modifier = Modifier.size(48.dp).clip(CircleShape),
+              val safeMax = durationMs.coerceAtLeast(1L).toFloat()
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(
-                  imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                  contentDescription =
-                    if (isPlaying) stringResource(R.string.viewer_pause_cd)
-                    else stringResource(R.string.viewer_play_cd),
-                  tint = TealAccent,
+                Text(
+                  text = FormatUtils.formatDuration(positionMs),
+                  fontFamily = JetBrainsMono,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Slider(
+                  value = positionMs.toFloat().coerceIn(0f, safeMax),
+                  onValueChange = { value ->
+                    positionMs = value.toLong()
+                    if (isPrepared) {
+                      try {
+                        mediaPlayerRef?.seekTo(value.toInt())
+                      } catch (_: Exception) {
+                        // Ignore
+                      }
+                    }
+                  },
+                  valueRange = 0f..safeMax,
+                  colors =
+                    SliderDefaults.colors(
+                      thumbColor = TealAccent,
+                      activeTrackColor = TealAccent,
+                      inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                    ),
+                  modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = FormatUtils.formatDuration(durationMs),
+                  fontFamily = JetBrainsMono,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White.copy(alpha = 0.78f),
                 )
               }
-              val safeMax = durationMs.coerceAtLeast(1L).toFloat()
-              Slider(
-                value = positionMs.toFloat().coerceIn(0f, safeMax),
-                onValueChange = { value ->
-                  positionMs = value.toLong()
-                  if (isPrepared) {
-                    try {
-                      mediaPlayerRef?.seekTo(value.toInt())
-                    } catch (_: Exception) {
-                      // Ignore
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                IconButton(
+                  onClick = { seekBy(-10_000L) },
+                  enabled = isPrepared,
+                  modifier =
+                    Modifier.size(48.dp)
+                      .clip(CircleShape)
+                      .testTag("viewer_video_rewind_10"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Replay10,
+                    contentDescription = stringResource(R.string.viewer_rewind_10_cd),
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(18.dp))
+                IconButton(
+                  onClick = {
+                    val mp = mediaPlayerRef ?: return@IconButton
+                    if (!isPrepared) return@IconButton
+                    if (mp.isPlaying) {
+                      mp.pause()
+                      isPlaying = false
+                    } else {
+                      mp.start()
+                      isPlaying = true
                     }
-                  }
-                },
-                valueRange = 0f..safeMax,
-                colors =
-                  SliderDefaults.colors(
-                    thumbColor = TealAccent,
-                    activeTrackColor = TealAccent,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                  ),
-                modifier = Modifier.weight(1f),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = FormatUtils.formatDuration(positionMs),
-                fontFamily = JetBrainsMono,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-              )
+                  },
+                  modifier =
+                    Modifier.size(52.dp)
+                      .clip(CircleShape)
+                      .background(TealAccent.copy(alpha = 0.2f))
+                      .testTag("viewer_video_play_pause"),
+                ) {
+                  Icon(
+                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription =
+                      if (isPlaying) stringResource(R.string.viewer_pause_cd)
+                      else stringResource(R.string.viewer_play_cd),
+                    tint = TealAccent,
+                    modifier = Modifier.size(30.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(18.dp))
+                IconButton(
+                  onClick = { seekBy(10_000L) },
+                  enabled = isPrepared,
+                  modifier =
+                    Modifier.size(48.dp)
+                      .clip(CircleShape)
+                      .testTag("viewer_video_forward_10"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Forward10,
+                    contentDescription = stringResource(R.string.viewer_forward_10_cd),
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                  )
+                }
+              }
             }
           }
         }

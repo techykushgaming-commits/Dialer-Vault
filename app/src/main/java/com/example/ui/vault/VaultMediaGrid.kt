@@ -193,6 +193,7 @@ fun VaultMediaGrid(
   onItemClick: (VaultMediaEntity) -> Unit,
   onItemLongClick: (VaultMediaEntity) -> Unit,
   modifier: Modifier = Modifier,
+  showItemBadges: Boolean = true,
   contentPadding: PaddingValues = PaddingValues(bottom = 96.dp),
 ) {
   val selectionMode = selectedIds.isNotEmpty()
@@ -228,7 +229,7 @@ fun VaultMediaGrid(
           )
 
           val kind = item.mediaKind()
-          if (kind == VaultMediaKind.VIDEO) {
+          if (showItemBadges && kind == VaultMediaKind.VIDEO) {
             Box(
               modifier =
                 Modifier.fillMaxWidth()
@@ -254,7 +255,7 @@ fun VaultMediaGrid(
                 )
               }
             }
-          } else if (kind == VaultMediaKind.AUDIO && item.durationMs > 0) {
+          } else if (showItemBadges && kind == VaultMediaKind.AUDIO && item.durationMs > 0) {
             Box(
               modifier =
                 Modifier.fillMaxWidth()
@@ -272,7 +273,7 @@ fun VaultMediaGrid(
                 maxLines = 1,
               )
             }
-          } else if (kind == VaultMediaKind.FILE) {
+          } else if (showItemBadges && kind == VaultMediaKind.FILE) {
             Box(
               modifier =
                 Modifier.fillMaxWidth()

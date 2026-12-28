@@ -11,6 +11,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,33 +73,44 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.ripple
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.VaultMediaKind
 import com.example.data.db.VaultAlbumEntity
 import com.example.data.db.VaultMediaEntity
 import com.example.data.db.VaultSuperCategoryEntity
 import com.example.data.mediaKind
+import com.example.ui.FormatUtils
 import com.example.ui.MediaFilter
 import com.example.ui.VaultUiState
 import com.example.ui.theme.AlbumAccents
@@ -130,6 +144,7 @@ fun VaultHomeTab(
   onRenameAlbum: (Long, String) -> Unit,
   onSetAlbumCover: (Long, String?) -> Unit,
   onMoveAlbumToSuperCategory: (Long, Long?) -> Unit,
+  onReorderCategories: (List<Long>) -> Unit,
   onDeleteAlbum: (Long) -> Unit,
   onToggleGridView: () -> Unit,
   onOpenMedia: (VaultMediaEntity) -> Unit,
@@ -174,6 +189,7 @@ fun VaultHomeTab(
         onRenameAlbum = { albumPendingRename = it },
         onChangeCover = { id, name -> coverTarget = id to name },
         onMoveAlbumGroup = { albumPendingMoveGroup = it },
+        onReorderCategories = onReorderCategories,
         onDeleteAlbum = { albumPendingDelete = it },
       )
     } else {
@@ -445,17 +461,70 @@ private fun CategoriesOverviewView(
   onRenameAlbum: (VaultAlbumEntity) -> Unit,
   onChangeCover: (Long, String) -> Unit,
   onMoveAlbumGroup: (VaultAlbumEntity) -> Unit,
+  onReorderCategories: (List<Long>) -> Unit,
   onDeleteAlbum: (VaultAlbumEntity) -> Unit,
 ) {
-  val visibleAlbums =
-    remember(albums, state.selectedSuperCategoryId) {
-      if (state.selectedSuperCategoryId == null) albums
-      else albums.filter { it.superCategoryId == state.selectedSuperCategoryId }
+  val unfiledMedia = remember(allMedia) { allMedia.filter { it.albumId == null } }
+  val includeGeneralInAll = unfiledMedia.isNotEmpty() || albums.isEmpty()
+
+  val orderIndex =
+    remember(state.categoryOrder) {
+      state.categoryOrder.withIndex().associate { (idx, id) -> id to idx }
     }
 
-  val unfiledMedia = remember(allMedia) { allMedia.filter { it.albumId == null } }
-  val showGeneralBox =
-    state.selectedSuperCategoryId == null && (unfiledMedia.isNotEmpty() || visibleAlbums.isEmpty())
+  val allOrderedItems =
+    remember(albums, includeGeneralInAll, orderIndex) {
+      buildList {
+        if (includeGeneralInAll) add(CategoryGridEntry.General)
+        albums.forEach { add(CategoryGridEntry.Album(it)) }
+      }.sortedWith(compareBy { orderIndex[it.id] ?: Int.MAX_VALUE })
+    }
+
+  val visibleItems =
+    remember(allOrderedItems, state.selectedSuperCategoryId) {
+      val groupId = state.selectedSuperCategoryId
+      if (groupId == null) allOrderedItems
+      else allOrderedItems.filter { it is CategoryGridEntry.Album && it.album.superCategoryId == groupId }
+    }
+
+  val showGeneralBox = state.selectedSuperCategoryId == null && includeGeneralInAll
+
+  val gridState = rememberLazyGridState()
+  val haptics = LocalHapticFeedback.current
+  val density = LocalDensity.current
+  val autoScrollEdgePx = with(density) { 56.dp.toPx() }
+  val autoScrollStepPx = with(density) { 10.dp.toPx() }
+
+  var draggingId by remember { mutableStateOf<Long?>(null) }
+  var localOrder by remember { mutableStateOf<List<Long>?>(null) }
+  var fingerPosition by remember { mutableStateOf(Offset.Zero) }
+  var grabOffset by remember { mutableStateOf(Offset.Zero) }
+  var draggedItemSize by remember { mutableStateOf(IntSize.Zero) }
+  var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
+
+  val displayedItems =
+    remember(visibleItems, localOrder) {
+      val activeOrder = localOrder ?: return@remember visibleItems
+      val byId = visibleItems.associateBy { it.id }
+      val reordered = activeOrder.mapNotNull { byId[it] }
+      val remaining = visibleItems.filterNot { it.id in activeOrder.toSet() }
+      reordered + remaining
+    }
+
+  val currentDisplayedItems by rememberUpdatedState(displayedItems)
+  val currentAllOrderedIds by rememberUpdatedState(allOrderedItems.map { it.id })
+  val currentSelectedGroupId by rememberUpdatedState(state.selectedSuperCategoryId)
+  val currentOnReorder by rememberUpdatedState(onReorderCategories)
+
+  LaunchedEffect(draggingId, autoScrollSpeed) {
+    val speed = autoScrollSpeed
+    if (draggingId != null && speed != 0f) {
+      while (draggingId != null && autoScrollSpeed != 0f) {
+        gridState.scrollBy(autoScrollSpeed)
+        delay(16L)
+      }
+    }
+  }
 
   Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     // Header
@@ -601,47 +670,179 @@ private fun CategoriesOverviewView(
 
     // 2-Column Grid of Category Boxes (each box holds its own videos & images)
     LazyVerticalGrid(
+      state = gridState,
       columns = GridCells.Fixed(2),
-      modifier = Modifier.weight(1f).fillMaxWidth(),
+      modifier =
+        Modifier.weight(1f)
+          .fillMaxWidth()
+          .pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+              onDragStart = { startOffset ->
+                val hit =
+                  gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                    val key = item.key
+                    key is Long &&
+                      startOffset.x >= item.offset.x &&
+                      startOffset.x <= item.offset.x + item.size.width &&
+                      startOffset.y >= item.offset.y &&
+                      startOffset.y <= item.offset.y + item.size.height
+                  }
+                if (hit != null) {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  draggingId = hit.key as Long
+                  localOrder = currentDisplayedItems.map { it.id }
+                  fingerPosition = startOffset
+                  grabOffset =
+                    Offset(
+                      x = startOffset.x - hit.offset.x.toFloat(),
+                      y = startOffset.y - hit.offset.y.toFloat(),
+                    )
+                  draggedItemSize = hit.size
+                  autoScrollSpeed = 0f
+                }
+              },
+              onDrag = { change, dragAmount ->
+                val activeId = draggingId ?: return@detectDragGesturesAfterLongPress
+                change.consume()
+                fingerPosition += dragAmount
+
+                val viewportEnd = gridState.layoutInfo.viewportEndOffset.toFloat()
+                autoScrollSpeed =
+                  when {
+                    fingerPosition.y < autoScrollEdgePx -> -autoScrollStepPx
+                    fingerPosition.y > viewportEnd - autoScrollEdgePx -> autoScrollStepPx
+                    else -> 0f
+                  }
+
+                val currentVisualTopLeft = fingerPosition - grabOffset
+                val visualCenter =
+                  Offset(
+                    x = currentVisualTopLeft.x + draggedItemSize.width / 2f,
+                    y = currentVisualTopLeft.y + draggedItemSize.height / 2f,
+                  )
+
+                val target =
+                  gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                    val key = item.key
+                    key is Long &&
+                      key != activeId &&
+                      visualCenter.x >= item.offset.x &&
+                      visualCenter.x <= item.offset.x + item.size.width &&
+                      visualCenter.y >= item.offset.y &&
+                      visualCenter.y <= item.offset.y + item.size.height
+                  }
+
+                if (target != null) {
+                  val targetId = target.key as Long
+                  val order = (localOrder ?: currentDisplayedItems.map { it.id }).toMutableList()
+                  val fromIndex = order.indexOf(activeId)
+                  val toIndex = order.indexOf(targetId)
+                  if (fromIndex != -1 && toIndex != -1 && fromIndex != toIndex) {
+                    val moved = order.removeAt(fromIndex)
+                    order.add(toIndex, moved)
+                    localOrder = order
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  }
+                }
+              },
+              onDragEnd = {
+                val finalVisibleOrder = localOrder
+                if (finalVisibleOrder != null) {
+                  val mergedOrder =
+                    if (currentSelectedGroupId == null) {
+                      finalVisibleOrder
+                    } else {
+                      val visibleSet = finalVisibleOrder.toSet()
+                      val replacementIter = finalVisibleOrder.iterator()
+                      currentAllOrderedIds.map { id ->
+                        if (id in visibleSet && replacementIter.hasNext()) replacementIter.next()
+                        else id
+                      }
+                    }
+                  currentOnReorder(mergedOrder)
+                }
+                draggingId = null
+                localOrder = null
+                autoScrollSpeed = 0f
+              },
+              onDragCancel = {
+                draggingId = null
+                localOrder = null
+                autoScrollSpeed = 0f
+              },
+            )
+          },
       contentPadding = PaddingValues(bottom = 24.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      if (showGeneralBox) {
-        item(key = "general_category_box") {
-          val generalTitle = stringResource(R.string.category_general)
-          CategoryBoxCard(
-            name = generalTitle,
-            media = unfiledMedia,
-            accent = TealAccent,
-            coverKey = state.albumCovers[VaultUiState.GENERAL_CATEGORY_ID],
-            loadThumbnail = loadThumbnail,
-            onClick = { onOpenCategory(VaultUiState.GENERAL_CATEGORY_ID) },
-            onRename = null,
-            onChangeCover = { onChangeCover(VaultUiState.GENERAL_CATEGORY_ID, generalTitle) },
-            onMoveGroup = null,
-            onDelete = null,
-            testTag = "category_box_general",
-          )
-        }
-      }
+      items(displayedItems, key = { it.id }) { entry ->
+        val isDragging = draggingId == entry.id
+        val currentSlotOffset =
+          if (isDragging) {
+            gridState.layoutInfo.visibleItemsInfo
+              .firstOrNull { it.key == entry.id }
+              ?.offset
+          } else {
+            null
+          }
+        val dragModifier =
+          if (isDragging && currentSlotOffset != null) {
+            val visualTopLeft = fingerPosition - grabOffset
+            Modifier.zIndex(1f)
+              .graphicsLayer {
+                translationX = visualTopLeft.x - currentSlotOffset.x.toFloat()
+                translationY = visualTopLeft.y - currentSlotOffset.y.toFloat()
+                scaleX = 1.05f
+                scaleY = 1.05f
+                shadowElevation = 18.dp.toPx()
+                shape = RoundedCornerShape(20.dp)
+                clip = false
+              }
+          } else {
+            Modifier.animateItem()
+          }
 
-      items(visibleAlbums, key = { it.id }) { album ->
-        val albumMedia = allMedia.filter { it.albumId == album.id }
-        val accent = AlbumAccents[album.accentIndex % AlbumAccents.size]
-        CategoryBoxCard(
-          name = album.name,
-          media = albumMedia,
-          accent = accent,
-          coverKey = state.albumCovers[album.id],
-          loadThumbnail = loadThumbnail,
-          onClick = { onOpenCategory(album.id) },
-          onRename = { onRenameAlbum(album) },
-          onChangeCover = { onChangeCover(album.id, album.name) },
-          onMoveGroup = { onMoveAlbumGroup(album) },
-          onDelete = { onDeleteAlbum(album) },
-          testTag = "category_box_${album.id}",
-        )
+        when (entry) {
+          CategoryGridEntry.General -> {
+            val generalTitle = stringResource(R.string.category_general)
+            CategoryBoxCard(
+              name = generalTitle,
+              media = unfiledMedia,
+              accent = TealAccent,
+              coverKey = state.albumCovers[VaultUiState.GENERAL_CATEGORY_ID],
+              isDragging = isDragging,
+              loadThumbnail = loadThumbnail,
+              onClick = { onOpenCategory(VaultUiState.GENERAL_CATEGORY_ID) },
+              onRename = null,
+              onChangeCover = { onChangeCover(VaultUiState.GENERAL_CATEGORY_ID, generalTitle) },
+              onMoveGroup = null,
+              onDelete = null,
+              testTag = "category_box_general",
+              modifier = dragModifier,
+            )
+          }
+          is CategoryGridEntry.Album -> {
+            val album = entry.album
+            val albumMedia = allMedia.filter { it.albumId == album.id }
+            val accent = AlbumAccents[album.accentIndex % AlbumAccents.size]
+            CategoryBoxCard(
+              name = album.name,
+              media = albumMedia,
+              accent = accent,
+              coverKey = state.albumCovers[album.id],
+              isDragging = isDragging,
+              loadThumbnail = loadThumbnail,
+              onClick = { onOpenCategory(album.id) },
+              onRename = { onRenameAlbum(album) },
+              onChangeCover = { onChangeCover(album.id, album.name) },
+              onMoveGroup = { onMoveAlbumGroup(album) },
+              onDelete = { onDeleteAlbum(album) },
+              testTag = "category_box_${album.id}",
+              modifier = dragModifier,
+            )
+          }
+        }
       }
 
       // Dashed "+ New Category" box right inside the grid
@@ -649,7 +850,7 @@ private fun CategoriesOverviewView(
         AddCategoryBoxCard(onClick = onRequestCreateCategory)
       }
 
-      if (visibleAlbums.isEmpty() && !showGeneralBox) {
+      if (displayedItems.isEmpty() && !showGeneralBox) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "empty_group_hint") {
           Text(
             text = stringResource(R.string.categories_empty_subtitle),
@@ -663,12 +864,25 @@ private fun CategoriesOverviewView(
   }
 }
 
+private sealed interface CategoryGridEntry {
+  val id: Long
+
+  data object General : CategoryGridEntry {
+    override val id: Long = VaultUiState.GENERAL_CATEGORY_ID
+  }
+
+  data class Album(val album: VaultAlbumEntity) : CategoryGridEntry {
+    override val id: Long = album.id
+  }
+}
+
 @Composable
 private fun CategoryBoxCard(
   name: String,
   media: List<VaultMediaEntity>,
   accent: Color,
   coverKey: String?,
+  isDragging: Boolean = false,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onClick: () -> Unit,
   onRename: (() -> Unit)?,
@@ -676,6 +890,7 @@ private fun CategoryBoxCard(
   onMoveGroup: (() -> Unit)?,
   onDelete: (() -> Unit)?,
   testTag: String,
+  modifier: Modifier = Modifier,
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
   val coverItem = media.firstOrNull()
@@ -690,8 +905,12 @@ private fun CategoryBoxCard(
     onClick = onClick,
     shape = RoundedCornerShape(20.dp),
     color = SurfaceElevated,
-    border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.65f)),
-    modifier = Modifier.fillMaxWidth().aspectRatio(0.95f).testTag(testTag),
+    border =
+      BorderStroke(
+        width = if (isDragging) 2.dp else 1.dp,
+        color = if (isDragging) accent else OutlineSubtle.copy(alpha = 0.65f),
+      ),
+    modifier = modifier.fillMaxWidth().aspectRatio(0.95f).testTag(testTag),
   ) {
     Column(modifier = Modifier.fillMaxSize()) {
       // Top Cover Preview
@@ -985,6 +1204,8 @@ private fun CategoryMediaDetailView(
         }
       }
     }
+  val totalCategoryBytes =
+    remember(categoryMedia) { categoryMedia.sumOf { it.fileSizeBytes } }
   val selectionMode = state.selectedMediaIds.isNotEmpty()
 
   Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -1056,6 +1277,16 @@ private fun CategoryMediaDetailView(
             text = sub,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
             color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = FormatUtils.formatBytes(totalCategoryBytes),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+            color = TealAccent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("category_total_size"),
           )
         }
         IconButton(
@@ -1186,6 +1417,7 @@ private fun CategoryMediaDetailView(
         loadThumbnail = loadThumbnail,
         onItemClick = onOpenMedia,
         onItemLongClick = { onToggleSelection(it.id) },
+        showItemBadges = state.showItemBadges,
         modifier = Modifier.weight(1f).fillMaxWidth(),
       )
     }

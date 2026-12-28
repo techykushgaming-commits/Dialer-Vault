@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.FindInPage
@@ -360,6 +361,7 @@ fun TabSwitcherSheet(
   tabs: List<BrowserTabInfo>,
   activeTabId: String,
   onSelectTab: (String) -> Unit,
+  onDuplicateTab: (String) -> Unit,
   onCloseTab: (String) -> Unit,
   onNewTab: (incognito: Boolean) -> Unit,
   onCloseAll: () -> Unit,
@@ -428,7 +430,7 @@ fun TabSwitcherSheet(
         columns = GridCells.Fixed(2),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().height(320.dp),
+        modifier = Modifier.fillMaxWidth().height(340.dp),
       ) {
         items(items = tabs, key = { it.id }) { tab ->
           val isActive = tab.id == activeTabId
@@ -496,6 +498,27 @@ fun TabSwitcherSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              Spacer(modifier = Modifier.height(6.dp))
+              HorizontalDivider(color = OutlineSubtle.copy(alpha = 0.35f))
+              TextButton(
+                onClick = { onDuplicateTab(tab.id) },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                modifier = Modifier.fillMaxWidth().testTag("browser_duplicate_tab_${tab.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.ContentCopy,
+                  contentDescription = "Duplicate tab",
+                  tint = accent,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Duplicate",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = accent,
+                  maxLines = 1,
+                )
+              }
             }
           }
         }
@@ -650,6 +673,7 @@ fun BrowserMenuSheet(
   onOpenBookmarks: () -> Unit,
   onOpenHistory: () -> Unit,
   onOpenFindInPage: () -> Unit,
+  onDuplicateTab: () -> Unit,
   onToggleDesktopMode: () -> Unit,
   onToggleTrackerShield: () -> Unit,
   onToggleSaveHistory: () -> Unit,
@@ -687,8 +711,14 @@ fun BrowserMenuSheet(
           label = "Open in external browser",
           onClick = onOpenExternal,
         )
-        HorizontalDivider(color = OutlineSubtle.copy(alpha = 0.45f))
       }
+      MenuActionRow(
+        icon = Icons.Outlined.ContentCopy,
+        label = "Duplicate tab",
+        onClick = onDuplicateTab,
+        testTag = "browser_menu_duplicate_tab",
+      )
+      HorizontalDivider(color = OutlineSubtle.copy(alpha = 0.45f))
 
       MenuActionRow(
         icon = Icons.Outlined.BookmarkBorder,
@@ -768,13 +798,14 @@ private fun MenuActionRow(
   icon: ImageVector,
   label: String,
   tint: Color = TextPrimary,
+  testTag: String? = null,
   onClick: () -> Unit,
 ) {
   Surface(
     onClick = onClick,
     color = Color.Transparent,
     shape = RoundedCornerShape(12.dp),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().let { if (testTag != null) it.testTag(testTag) else it },
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),

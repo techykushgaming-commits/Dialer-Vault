@@ -52,6 +52,7 @@ fun VaultTrashTab(
   trashedMedia: List<VaultMediaEntity>,
   selectedIds: Set<Long>,
   isGridView: Boolean,
+  showItemBadges: Boolean = true,
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onOpenMedia: (VaultMediaEntity) -> Unit,
   onToggleSelection: (Long) -> Unit,
@@ -167,6 +168,7 @@ fun VaultTrashTab(
         loadThumbnail = loadThumbnail,
         onItemClick = onOpenMedia,
         onItemLongClick = { onToggleSelection(it.id) },
+        showItemBadges = showItemBadges,
         contentPadding = PaddingValues(bottom = 28.dp),
         modifier = Modifier.weight(1f).fillMaxWidth(),
       )
