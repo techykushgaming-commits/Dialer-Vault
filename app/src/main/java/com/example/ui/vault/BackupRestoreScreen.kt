@@ -5,6 +5,7 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,24 +32,31 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,9 +86,13 @@ import com.example.backup.BackupDestination
 import com.example.backup.BackupOutcome
 import com.example.backup.BackupProgress
 import com.example.backup.DestinationStatus
+import com.example.backup.DriveAuthExpiredException
+import com.example.backup.DriveBackupFile
+import com.example.backup.GoogleDriveBackupClient
 import com.example.backup.RestoreOutcome
 import com.example.backup.VaultBackupManager
 import com.example.backup.VaultBackupSummary
+import com.example.ui.FormatUtils
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.RoseDanger
 import com.example.ui.theme.SkyAccent
@@ -90,8 +102,10 @@ import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupRestoreScreen(
   onExternalLaunch: () -> Unit,
@@ -105,7 +119,15 @@ fun BackupRestoreScreen(
   val manager = remember { VaultBackupManager(context.applicationContext) }
 
   var selectedDestination by remember { mutableStateOf(BackupDestination.PHONE) }
-  var destinations by remember { mutableStateOf(manager.getDestinationStatuses()) }
+  var driveAccessToken by remember { mutableStateOf<String?>(null) }
+  var driveAccountEmail by remember { mutableStateOf<String?>(null) }
+  var driveBackups by remember { mutableStateOf<List<DriveBackupFile>>(emptyList()) }
+  var isConnectingDrive by remember { mutableStateOf(false) }
+  var isLoadingDriveList by remember { mutableStateOf(false) }
+  var showDriveBackupsSheet by remember { mutableStateOf(false) }
+  var pendingDriveRestoreFile by remember { mutableStateOf<DriveBackupFile?>(null) }
+
+  var destinations by remember { mutableStateOf(manager.getDestinationStatuses(null)) }
   var summary by remember { mutableStateOf<VaultBackupSummary?>(null) }
 
   var showBackupPassphraseDialog by remember { mutableStateOf(false) }
@@ -118,8 +140,100 @@ fun BackupRestoreScreen(
   var statusBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
   fun refreshData() {
-    destinations = manager.getDestinationStatuses()
+    destinations = manager.getDestinationStatuses(driveAccountEmail)
     scope.launch { summary = manager.loadCurrentSummary() }
+  }
+
+  fun disconnectDrive(message: String? = null) {
+    driveAccessToken = null
+    driveAccountEmail = null
+    driveBackups = emptyList()
+    showDriveBackupsSheet = false
+    destinations = manager.getDestinationStatuses(null)
+    if (message != null) {
+      statusBanner = false to message
+    }
+  }
+
+  fun loadDriveAccountAndBackups(token: String) {
+    scope.launch {
+      isLoadingDriveList = true
+      try {
+        val email = GoogleDriveBackupClient.fetchAccountEmail(token)
+        if (!email.isNullOrBlank()) {
+          driveAccountEmail = email
+          destinations = manager.getDestinationStatuses(email)
+        }
+        driveBackups = GoogleDriveBackupClient.listBackups(token)
+      } catch (e: DriveAuthExpiredException) {
+        disconnectDrive(e.message ?: "Google Drive session expired. Please reconnect.")
+      } catch (e: Exception) {
+        statusBanner = false to (e.message ?: "Could not load Google Drive backups.")
+      } finally {
+        isLoadingDriveList = false
+      }
+    }
+  }
+
+  val driveAuthLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      isConnectingDrive = false
+      if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+        return@rememberLauncherForActivityResult
+      }
+      try {
+        val authResult =
+          Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(result.data)
+        val token = authResult.accessToken
+        if (!token.isNullOrBlank()) {
+          driveAccessToken = token
+          statusBanner = true to "Google Drive connected."
+          loadDriveAccountAndBackups(token)
+        } else {
+          statusBanner = false to "Google Drive did not return an access token."
+        }
+      } catch (e: Exception) {
+        statusBanner =
+          false to
+            (e.localizedMessage
+              ?: "Google Drive sign-in failed. You can still use the file picker instead.")
+      }
+    }
+
+  fun connectGoogleDrive() {
+    isConnectingDrive = true
+    statusBanner = null
+    val request = GoogleDriveBackupClient.buildAuthorizationRequest()
+    Identity.getAuthorizationClient(context)
+      .authorize(request)
+      .addOnSuccessListener { result ->
+        if (result.hasResolution()) {
+          val pendingIntent = result.pendingIntent
+          if (pendingIntent != null) {
+            onExternalLaunch()
+            driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+          } else {
+            isConnectingDrive = false
+            statusBanner = false to "Could not launch Google Drive consent screen."
+          }
+        } else {
+          isConnectingDrive = false
+          val token = result.accessToken
+          if (!token.isNullOrBlank()) {
+            driveAccessToken = token
+            statusBanner = true to "Google Drive connected."
+            loadDriveAccountAndBackups(token)
+          } else {
+            statusBanner = false to "Google Drive authorization returned no token."
+          }
+        }
+      }
+      .addOnFailureListener { e ->
+        isConnectingDrive = false
+        statusBanner =
+          false to
+            "Direct Google Drive sign-in unavailable (${e.localizedMessage ?: "auth error"}). Use \"Use file picker instead\" anytime."
+      }
   }
 
   LaunchedEffect(Unit) { refreshData() }
@@ -127,7 +241,7 @@ fun BackupRestoreScreen(
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
-        destinations = manager.getDestinationStatuses()
+        destinations = manager.getDestinationStatuses(driveAccountEmail)
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -174,6 +288,9 @@ fun BackupRestoreScreen(
         showRestorePassphraseDialog = true
       }
     }
+
+  val isDirectDriveActive =
+    selectedDestination == BackupDestination.GOOGLE_DRIVE && !driveAccessToken.isNullOrBlank()
 
   LazyColumn(
     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -242,8 +359,13 @@ fun BackupRestoreScreen(
           subtitle = stringResource(R.string.restore_action_subtitle),
           enabled = activeProgress == null,
           onClick = {
-            onExternalLaunch()
-            openBackupLauncher.launch(manager.buildOpenBackupIntent(selectedDestination))
+            if (isDirectDriveActive) {
+              showDriveBackupsSheet = true
+              driveAccessToken?.let { loadDriveAccountAndBackups(it) }
+            } else {
+              onExternalLaunch()
+              openBackupLauncher.launch(manager.buildOpenBackupIntent(selectedDestination))
+            }
           },
           modifier = Modifier.weight(1f).testTag("restore_start_tile"),
         )
@@ -335,6 +457,30 @@ fun BackupRestoreScreen(
           status = destStatus,
           selected = selectedDestination == destStatus.destination,
           onClick = { selectedDestination = destStatus.destination },
+        )
+      }
+    }
+
+    if (selectedDestination == BackupDestination.GOOGLE_DRIVE) {
+      item(key = "google_drive_direct_panel") {
+        GoogleDriveConnectionCard(
+          isConnected = !driveAccessToken.isNullOrBlank(),
+          accountEmail = driveAccountEmail,
+          backupsCount = driveBackups.size,
+          isConnecting = isConnectingDrive,
+          isLoadingBackups = isLoadingDriveList,
+          enabled = activeProgress == null,
+          onConnect = { connectGoogleDrive() },
+          onDisconnect = { disconnectDrive() },
+          onRefresh = { driveAccessToken?.let { loadDriveAccountAndBackups(it) } },
+          onBrowseBackups = {
+            showDriveBackupsSheet = true
+            driveAccessToken?.let { loadDriveAccountAndBackups(it) }
+          },
+          onUseFilePicker = {
+            onExternalLaunch()
+            openBackupLauncher.launch(manager.buildOpenBackupIntent(BackupDestination.GOOGLE_DRIVE))
+          },
         )
       }
     }
@@ -437,13 +583,168 @@ fun BackupRestoreScreen(
   }
 
   if (showBackupPassphraseDialog) {
+    val uploadingToDrive = isDirectDriveActive
     BackupPassphraseDialog(
+      confirmLabel =
+        if (uploadingToDrive) stringResource(R.string.backup_drive_upload_button)
+        else stringResource(R.string.backup_continue_button),
       onDismiss = { showBackupPassphraseDialog = false },
       onConfirm = { passphrase ->
         showBackupPassphraseDialog = false
-        pendingBackupPassphrase = passphrase
+        val token = driveAccessToken
+        if (uploadingToDrive && !token.isNullOrBlank()) {
+          scope.launch {
+            statusBanner = null
+            activeProgress = BackupProgress(0, 1, "Preparing encrypted backup…")
+            val tempFile = manager.allocateWorkFile("drive_export")
+            try {
+              val outcome =
+                manager.createEncryptedBackupToFile(
+                  outputFile = tempFile,
+                  passphrase = passphrase,
+                  onProgress = { progress -> activeProgress = progress },
+                )
+              when (outcome) {
+                is BackupOutcome.Failure -> {
+                  statusBanner = false to outcome.message
+                }
+                is BackupOutcome.Success -> {
+                  val fileName = manager.buildSuggestedFileName()
+                  activeProgress = BackupProgress(0, 100, "Uploading to Google Drive…")
+                  val uploaded =
+                    GoogleDriveBackupClient.uploadEncryptedBackup(
+                      accessToken = token,
+                      sourceFile = tempFile,
+                      fileName = fileName,
+                      onProgress = { sent, total ->
+                        val pct = ((sent * 100L) / total.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+                        activeProgress =
+                          BackupProgress(
+                            current = pct,
+                            total = 100,
+                            stage =
+                              "Uploading to Drive… ${FormatUtils.formatBytes(sent)} / ${FormatUtils.formatBytes(total)}",
+                          )
+                      },
+                    )
+                  val s = outcome.summary
+                  statusBanner =
+                    true to
+                      "Uploaded ${uploaded.name} (${FormatUtils.formatBytes(uploaded.sizeBytes)}) • ${s.mediaCount} media, ${s.notesCount} notes."
+                  loadDriveAccountAndBackups(token)
+                }
+              }
+            } catch (e: DriveAuthExpiredException) {
+              disconnectDrive(e.message ?: "Google Drive session expired. Please reconnect.")
+            } catch (e: Exception) {
+              statusBanner = false to (e.message ?: "Google Drive upload failed.")
+            } finally {
+              manager.deleteWorkFile(tempFile)
+              activeProgress = null
+              refreshData()
+            }
+          }
+        } else {
+          pendingBackupPassphrase = passphrase
+          onExternalLaunch()
+          createBackupLauncher.launch(manager.buildCreateBackupIntent(selectedDestination))
+        }
+      },
+    )
+  }
+
+  if (showDriveBackupsSheet) {
+    DriveBackupsSheet(
+      backups = driveBackups,
+      isLoading = isLoadingDriveList,
+      onRefresh = { driveAccessToken?.let { loadDriveAccountAndBackups(it) } },
+      onSelectRestore = { file ->
+        showDriveBackupsSheet = false
+        pendingDriveRestoreFile = file
+      },
+      onDelete = { file ->
+        val token = driveAccessToken ?: return@DriveBackupsSheet
+        scope.launch {
+          try {
+            GoogleDriveBackupClient.deleteBackup(token, file.id)
+            driveBackups = driveBackups.filterNot { it.id == file.id }
+            statusBanner = true to "Deleted ${file.name} from Google Drive."
+          } catch (e: DriveAuthExpiredException) {
+            disconnectDrive(e.message ?: "Google Drive session expired. Please reconnect.")
+          } catch (e: Exception) {
+            statusBanner = false to (e.message ?: "Could not delete backup from Google Drive.")
+          }
+        }
+      },
+      onUseLocalPicker = {
+        showDriveBackupsSheet = false
         onExternalLaunch()
-        createBackupLauncher.launch(manager.buildCreateBackupIntent(selectedDestination))
+        openBackupLauncher.launch(manager.buildOpenBackupIntent(BackupDestination.GOOGLE_DRIVE))
+      },
+      onDismiss = { showDriveBackupsSheet = false },
+    )
+  }
+
+  pendingDriveRestoreFile?.let { targetFile ->
+    RestorePassphraseDialog(
+      onDismiss = { pendingDriveRestoreFile = null },
+      onConfirm = { passphrase ->
+        pendingDriveRestoreFile = null
+        val token = driveAccessToken
+        if (token.isNullOrBlank()) {
+          disconnectDrive("Please reconnect Google Drive and try again.")
+          return@RestorePassphraseDialog
+        }
+        scope.launch {
+          statusBanner = null
+          activeProgress = BackupProgress(0, 100, "Downloading from Google Drive…")
+          val tempFile = manager.allocateWorkFile("drive_import")
+          try {
+            GoogleDriveBackupClient.downloadBackup(
+              accessToken = token,
+              fileId = targetFile.id,
+              targetFile = tempFile,
+              expectedSizeBytes = targetFile.sizeBytes,
+              onProgress = { received, total ->
+                val pct = ((received * 100L) / total.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+                activeProgress =
+                  BackupProgress(
+                    current = pct,
+                    total = 100,
+                    stage =
+                      "Downloading… ${FormatUtils.formatBytes(received)} / ${FormatUtils.formatBytes(total)}",
+                  )
+              },
+            )
+            val outcome =
+              manager.restoreEncryptedBackupFromFile(
+                sourceFile = tempFile,
+                passphrase = passphrase,
+                onProgress = { progress -> activeProgress = progress },
+              )
+            statusBanner =
+              when (outcome) {
+                is RestoreOutcome.Success -> {
+                  val r = outcome.result
+                  val dupNote =
+                    if (r.mediaSkippedDuplicates > 0)
+                      " (${r.mediaSkippedDuplicates} duplicates skipped)"
+                    else ""
+                  true to
+                    "Restored ${r.groupsRestored} groups, ${r.categoriesRestored} categories, ${r.mediaRestored} media, and ${r.notesRestored} notes$dupNote."
+                }
+                is RestoreOutcome.Failure -> false to outcome.message
+              }
+          } catch (e: DriveAuthExpiredException) {
+            disconnectDrive(e.message ?: "Google Drive session expired. Please reconnect.")
+          } catch (e: Exception) {
+            statusBanner = false to (e.message ?: "Google Drive restore failed.")
+          } finally {
+            manager.deleteWorkFile(tempFile)
+            activeProgress = null
+            refreshData()
+          }
+        }
       },
     )
   }
@@ -484,6 +785,241 @@ fun BackupRestoreScreen(
         }
       },
     )
+  }
+}
+
+@Composable
+private fun GoogleDriveConnectionCard(
+  isConnected: Boolean,
+  accountEmail: String?,
+  backupsCount: Int,
+  isConnecting: Boolean,
+  isLoadingBackups: Boolean,
+  enabled: Boolean,
+  onConnect: () -> Unit,
+  onDisconnect: () -> Unit,
+  onRefresh: () -> Unit,
+  onBrowseBackups: () -> Unit,
+  onUseFilePicker: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    color = SurfaceElevated,
+    border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().testTag("google_drive_connection_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Cloud,
+          contentDescription = null,
+          tint = SkyAccent,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = if (isConnected) "Google Drive connected" else "Direct Google Drive",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary,
+          )
+          Text(
+            text =
+              when {
+                isConnected && isLoadingBackups -> "Checking saved backups…"
+                isConnected && !accountEmail.isNullOrBlank() ->
+                  "$accountEmail · $backupsCount saved backup(s)"
+                isConnected -> "$backupsCount saved backup(s) in Dialer Vault Backups"
+                else -> "Saves encrypted .vlbk files in Dialer Vault Backups"
+              },
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+          )
+        }
+        if (isConnected) {
+          IconButton(
+            onClick = onRefresh,
+            enabled = enabled && !isLoadingBackups,
+            modifier = Modifier.testTag("drive_refresh_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Refresh,
+              contentDescription = "Refresh Drive backups",
+              tint = SkyAccent,
+            )
+          }
+        }
+      }
+
+      if (isConnected) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = onBrowseBackups,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+            modifier = Modifier.weight(1f).testTag("drive_browse_backups_button"),
+          ) {
+            Text(
+              stringResource(R.string.backup_drive_browse),
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+          }
+          OutlinedButton(
+            onClick = onDisconnect,
+            enabled = enabled,
+            border = BorderStroke(1.dp, OutlineSubtle),
+            modifier = Modifier.testTag("drive_disconnect_button"),
+          ) {
+            Text(stringResource(R.string.backup_drive_disconnect), color = TextSecondary)
+          }
+        }
+      } else {
+        Button(
+          onClick = onConnect,
+          enabled = enabled && !isConnecting,
+          colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+          modifier = Modifier.fillMaxWidth().testTag("drive_connect_button"),
+        ) {
+          if (isConnecting) {
+            CircularProgressIndicator(
+              color = MaterialTheme.colorScheme.onPrimary,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              stringResource(R.string.backup_drive_connecting),
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+          } else {
+            Text(
+              stringResource(R.string.backup_drive_connect),
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+          }
+        }
+      }
+
+      TextButton(
+        onClick = onUseFilePicker,
+        enabled = enabled,
+        modifier = Modifier.align(Alignment.End).testTag("drive_use_picker_fallback"),
+      ) {
+        Text(stringResource(R.string.backup_drive_use_picker), color = TealAccent)
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DriveBackupsSheet(
+  backups: List<DriveBackupFile>,
+  isLoading: Boolean,
+  onRefresh: () -> Unit,
+  onSelectRestore: (DriveBackupFile) -> Unit,
+  onDelete: (DriveBackupFile) -> Unit,
+  onUseLocalPicker: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = SurfaceElevated,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = stringResource(R.string.backup_drive_sheet_title),
+          style = MaterialTheme.typography.titleLarge,
+          color = TextPrimary,
+        )
+        IconButton(onClick = onRefresh, enabled = !isLoading) {
+          Icon(
+            imageVector = Icons.Outlined.Refresh,
+            contentDescription = "Refresh",
+            tint = SkyAccent,
+          )
+        }
+      }
+
+      if (isLoading) {
+        Box(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          CircularProgressIndicator(color = SkyAccent)
+        }
+      } else if (backups.isEmpty()) {
+        Text(
+          text = stringResource(R.string.backup_drive_sheet_empty),
+          style = MaterialTheme.typography.bodyMedium,
+          color = TextMuted,
+          modifier = Modifier.padding(vertical = 18.dp),
+        )
+      } else {
+        backups.forEach { file ->
+          Surface(
+            onClick = { onSelectRestore(file) },
+            shape = RoundedCornerShape(14.dp),
+            color = SurfaceHigher,
+            border = BorderStroke(1.dp, OutlineSubtle.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = file.name,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = TextPrimary,
+                )
+                val dateLabel =
+                  if (file.modifiedTimeMs > 0L) FormatUtils.formatRelativeTime(file.modifiedTimeMs)
+                  else "Saved on Drive"
+                Text(
+                  text = "${FormatUtils.formatBytes(file.sizeBytes)} · $dateLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TextMuted,
+                )
+              }
+              IconButton(onClick = { onDelete(file) }) {
+                Icon(
+                  imageVector = Icons.Outlined.DeleteOutline,
+                  contentDescription = "Delete backup",
+                  tint = RoseDanger,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      TextButton(
+        onClick = onUseLocalPicker,
+        modifier = Modifier.align(Alignment.End),
+      ) {
+        Text(stringResource(R.string.backup_drive_use_picker), color = TealAccent)
+      }
+    }
   }
 }
 
@@ -618,6 +1154,7 @@ private fun SummaryPill(text: String) {
 
 @Composable
 private fun BackupPassphraseDialog(
+  confirmLabel: String,
   onDismiss: () -> Unit,
   onConfirm: (String) -> Unit,
 ) {
@@ -679,7 +1216,7 @@ private fun BackupPassphraseDialog(
         modifier = Modifier.testTag("backup_passphrase_confirm"),
       ) {
         Text(
-          stringResource(R.string.backup_continue_button),
+          confirmLabel,
           color = MaterialTheme.colorScheme.onPrimary,
         )
       }

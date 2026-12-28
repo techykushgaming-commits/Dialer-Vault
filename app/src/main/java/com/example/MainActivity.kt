@@ -260,6 +260,7 @@ class MainActivity : FragmentActivity() {
                   onOpenMedia = viewModel::openMediaViewer,
                   onCloseViewer = viewModel::closeMediaViewer,
                   onToggleSelection = viewModel::toggleMediaSelection,
+                  onSetSelection = viewModel::setMediaSelection,
                   onClearSelection = viewModel::clearSelection,
                   onMoveSelected = viewModel::moveSelectedToAlbum,
                   onTrashSelected = viewModel::trashMedia,

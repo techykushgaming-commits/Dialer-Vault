@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -149,6 +150,7 @@ fun VaultHomeTab(
   onToggleGridView: () -> Unit,
   onOpenMedia: (VaultMediaEntity) -> Unit,
   onToggleSelection: (Long) -> Unit,
+  onSetSelection: (Set<Long>) -> Unit,
   onClearSelection: () -> Unit,
   onMoveSelected: (List<Long>, Long?) -> Unit,
   onTrashSelected: (List<Long>) -> Unit,
@@ -223,6 +225,7 @@ fun VaultHomeTab(
         onToggleGridView = onToggleGridView,
         onOpenMedia = onOpenMedia,
         onToggleSelection = onToggleSelection,
+        onSetSelection = onSetSelection,
         onClearSelection = onClearSelection,
         onMoveClick = { showMoveMediaDialog = true },
         onTrashSelected = onTrashSelected,
@@ -1187,6 +1190,7 @@ private fun CategoryMediaDetailView(
   onToggleGridView: () -> Unit,
   onOpenMedia: (VaultMediaEntity) -> Unit,
   onToggleSelection: (Long) -> Unit,
+  onSetSelection: (Set<Long>) -> Unit,
   onClearSelection: () -> Unit,
   onMoveClick: () -> Unit,
   onTrashSelected: (List<Long>) -> Unit,
@@ -1228,6 +1232,24 @@ private fun CategoryMediaDetailView(
           color = TextPrimary,
           modifier = Modifier.weight(1f),
         )
+        val allVisibleSelected =
+          filteredMedia.isNotEmpty() && filteredMedia.all { it.id in state.selectedMediaIds }
+        IconButton(
+          onClick = {
+            if (allVisibleSelected) {
+              onClearSelection()
+            } else {
+              onSetSelection(filteredMedia.map { it.id }.toSet())
+            }
+          },
+          modifier = Modifier.testTag("batch_select_all_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.SelectAll,
+            contentDescription = if (allVisibleSelected) "Deselect all" else "Select all",
+            tint = if (allVisibleSelected) TealAccent else TextSecondary,
+          )
+        }
         IconButton(onClick = onMoveClick, modifier = Modifier.testTag("batch_move_button")) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
@@ -1417,6 +1439,7 @@ private fun CategoryMediaDetailView(
         loadThumbnail = loadThumbnail,
         onItemClick = onOpenMedia,
         onItemLongClick = { onToggleSelection(it.id) },
+        onSetSelection = onSetSelection,
         showItemBadges = state.showItemBadges,
         modifier = Modifier.weight(1f).fillMaxWidth(),
       )

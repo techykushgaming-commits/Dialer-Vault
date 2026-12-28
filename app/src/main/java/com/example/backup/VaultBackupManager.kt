@@ -146,9 +146,15 @@ class VaultBackupManager(private val context: Context) {
       )
     }
 
-  fun getDestinationStatuses(): List<DestinationStatus> {
+  fun getDestinationStatuses(driveConnectedEmail: String? = null): List<DestinationStatus> {
     val sdCardFound = findRemovableSdCardVolume() != null
     val driveInstalled = isGoogleDriveInstalled()
+    val driveSubtitle =
+      when {
+        !driveConnectedEmail.isNullOrBlank() -> "Connected: $driveConnectedEmail"
+        driveInstalled -> "Sign in for direct backup or use picker"
+        else -> "Sign in for direct backup"
+      }
     return listOf(
       DestinationStatus(
         destination = BackupDestination.PHONE,
@@ -162,10 +168,26 @@ class VaultBackupManager(private val context: Context) {
       ),
       DestinationStatus(
         destination = BackupDestination.GOOGLE_DRIVE,
-        isAvailable = driveInstalled,
-        subtitle = if (driveInstalled) "Ready via Google Drive" else "Install Drive or pick in menu",
+        isAvailable = true,
+        subtitle = driveSubtitle,
       ),
     )
+  }
+
+  fun allocateWorkFile(prefix: String): File {
+    if (!backupCacheDir.exists()) backupCacheDir.mkdirs()
+    return File(backupCacheDir, "${prefix}_${UUID.randomUUID()}.$BACKUP_EXTENSION")
+  }
+
+  fun deleteWorkFile(file: File?) {
+    if (file == null) return
+    try {
+      if (file.canonicalPath.startsWith(backupCacheDir.canonicalPath + File.separator)) {
+        file.delete()
+      }
+    } catch (_: Exception) {
+      // Ignore cleanup errors
+    }
   }
 
   fun buildSuggestedFileName(): String {
@@ -242,6 +264,31 @@ class VaultBackupManager(private val context: Context) {
     passphrase: String,
     onProgress: (BackupProgress) -> Unit = {},
   ): BackupOutcome =
+    createEncryptedBackupInternal(
+      passphrase = passphrase,
+      onProgress = onProgress,
+      openOutput = { context.contentResolver.openOutputStream(destinationUri, "w") },
+      clearBefore = true,
+    )
+
+  suspend fun createEncryptedBackupToFile(
+    outputFile: File,
+    passphrase: String,
+    onProgress: (BackupProgress) -> Unit = {},
+  ): BackupOutcome =
+    createEncryptedBackupInternal(
+      passphrase = passphrase,
+      onProgress = onProgress,
+      openOutput = { FileOutputStream(outputFile) },
+      clearBefore = false,
+    )
+
+  private suspend fun createEncryptedBackupInternal(
+    passphrase: String,
+    onProgress: (BackupProgress) -> Unit,
+    openOutput: () -> java.io.OutputStream?,
+    clearBefore: Boolean,
+  ): BackupOutcome =
     withContext(Dispatchers.IO) {
       if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
         return@withContext BackupOutcome.Failure(
@@ -249,7 +296,7 @@ class VaultBackupManager(private val context: Context) {
         )
       }
 
-      clearWorkDir()
+      if (clearBefore) clearWorkDir()
       val tempZipFile = File(backupCacheDir, "export_${UUID.randomUUID()}.zip")
       try {
         VaultCrypto.warmSessionKey()
@@ -376,7 +423,7 @@ class VaultBackupManager(private val context: Context) {
 
         onProgress(BackupProgress(totalSteps - 1, totalSteps, "Encrypting backup archive…"))
         val outStream =
-          context.contentResolver.openOutputStream(destinationUri, "w")
+          openOutput()
             ?: return@withContext BackupOutcome.Failure("Could not open selected destination.")
 
         outStream.use { rawOut ->
@@ -399,7 +446,7 @@ class VaultBackupManager(private val context: Context) {
         BackupOutcome.Failure(e.message ?: "Backup failed. Check available space and try again.")
       } finally {
         tempZipFile.delete()
-        clearWorkDir()
+        if (clearBefore) clearWorkDir()
       }
     }
 
@@ -408,19 +455,44 @@ class VaultBackupManager(private val context: Context) {
     passphrase: String,
     onProgress: (BackupProgress) -> Unit = {},
   ): RestoreOutcome =
+    restoreEncryptedBackupInternal(
+      passphrase = passphrase,
+      onProgress = onProgress,
+      openInput = { context.contentResolver.openInputStream(sourceUri) },
+      clearBefore = true,
+    )
+
+  suspend fun restoreEncryptedBackupFromFile(
+    sourceFile: File,
+    passphrase: String,
+    onProgress: (BackupProgress) -> Unit = {},
+  ): RestoreOutcome =
+    restoreEncryptedBackupInternal(
+      passphrase = passphrase,
+      onProgress = onProgress,
+      openInput = { FileInputStream(sourceFile) },
+      clearBefore = false,
+    )
+
+  private suspend fun restoreEncryptedBackupInternal(
+    passphrase: String,
+    onProgress: (BackupProgress) -> Unit,
+    openInput: () -> InputStream?,
+    clearBefore: Boolean,
+  ): RestoreOutcome =
     withContext(Dispatchers.IO) {
       if (passphrase.isEmpty()) {
         return@withContext RestoreOutcome.Failure("Enter your backup passphrase.")
       }
 
-      clearWorkDir()
+      if (clearBefore) clearWorkDir()
       val tempZipFile = File(backupCacheDir, "import_${UUID.randomUUID()}.zip")
       try {
         VaultCrypto.warmSessionKey()
         onProgress(BackupProgress(0, 1, "Verifying passphrase & decrypting…"))
 
         val inStream =
-          context.contentResolver.openInputStream(sourceUri)
+          openInput()
             ?: return@withContext RestoreOutcome.Failure("Could not open selected backup file.")
 
         inStream.use { rawIn ->
@@ -684,7 +756,7 @@ class VaultBackupManager(private val context: Context) {
         )
       } finally {
         tempZipFile.delete()
-        clearWorkDir()
+        if (clearBefore) clearWorkDir()
       }
     }
 

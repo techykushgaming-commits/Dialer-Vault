@@ -365,7 +365,15 @@
     <string name="restore_start_button">Start Restore</string>
     <string name="backup_working_title">Working…</string>
     <string name="backup_empty_vault">Your vault is currently empty.</string>
-    <string name="backup_drive_hint">Tip: In Google Drive backups, pick your Drive account from the picker menu when choosing where to save or open the .vlbk file.</string>
+    <string name="backup_drive_hint">Connect Google Drive for one-tap encrypted backup and restore, or use the system file picker anytime.</string>
+    <string name="backup_drive_connect">Connect Google Drive</string>
+    <string name="backup_drive_connecting">Connecting…</string>
+    <string name="backup_drive_disconnect">Disconnect</string>
+    <string name="backup_drive_browse">Browse Drive backups</string>
+    <string name="backup_drive_use_picker">Use file picker instead</string>
+    <string name="backup_drive_sheet_title">Google Drive Backups</string>
+    <string name="backup_drive_sheet_empty">No encrypted backups found in your Dialer Vault Backups folder yet.</string>
+    <string name="backup_drive_upload_button">Upload to Drive</string>
     <string name="backup_structure_note">Preserves every group, category, color, photo, video, note, Trash status, and Main/Decoy vault separation. Duplicate items are skipped automatically on restore.</string>
     <string name="settings_section_storage">On-Device Storage</string>
     <string name="settings_storage_note">All hidden files are encrypted with AES-256-GCM using a key stored in Android Keystore. Nothing is uploaded to the cloud.</string>

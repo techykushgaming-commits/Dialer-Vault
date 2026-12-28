@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,15 +48,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -61,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.VaultMediaKind
@@ -193,14 +210,122 @@ fun VaultMediaGrid(
   onItemClick: (VaultMediaEntity) -> Unit,
   onItemLongClick: (VaultMediaEntity) -> Unit,
   modifier: Modifier = Modifier,
+  onSetSelection: ((Set<Long>) -> Unit)? = null,
   showItemBadges: Boolean = true,
   contentPadding: PaddingValues = PaddingValues(bottom = 96.dp),
 ) {
   val selectionMode = selectedIds.isNotEmpty()
+  val haptics = LocalHapticFeedback.current
+  val density = LocalDensity.current
+  val autoScrollEdgePx = with(density) { 56.dp.toPx() }
+  val autoScrollStepPx = with(density) { 12.dp.toPx() }
+
+  val currentItems by rememberUpdatedState(items)
+  val currentSelectedIds by rememberUpdatedState(selectedIds)
+  val currentOnSetSelection by rememberUpdatedState(onSetSelection)
+
+  var isDragSelecting by remember { mutableStateOf(false) }
+  var dragAnchorIndex by remember { mutableIntStateOf(-1) }
+  var dragLastIndex by remember { mutableIntStateOf(-1) }
+  var dragIsAdding by remember { mutableStateOf(true) }
+  var dragBaseSelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
+  var dragFingerPos by remember { mutableStateOf(Offset.Zero) }
+  var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
+
+  fun applyRangeSelection(targetIndex: Int) {
+    val setter = currentOnSetSelection ?: return
+    val list = currentItems
+    if (dragAnchorIndex !in list.indices || targetIndex !in list.indices) return
+    val minIdx = minOf(dragAnchorIndex, targetIndex)
+    val maxIdx = maxOf(dragAnchorIndex, targetIndex)
+    val rangeIds = list.subList(minIdx, maxIdx + 1).map { it.id }.toSet()
+    val nextSelection =
+      if (dragIsAdding) dragBaseSelection + rangeIds else dragBaseSelection - rangeIds
+    setter(nextSelection)
+    if (targetIndex != dragLastIndex) {
+      dragLastIndex = targetIndex
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+  }
+
   if (isGridView) {
+    val gridState = rememberLazyGridState()
+
+    fun findGridIndexAt(pos: Offset): Int? {
+      val hit =
+        gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+          pos.x >= info.offset.x &&
+            pos.x <= info.offset.x + info.size.width &&
+            pos.y >= info.offset.y &&
+            pos.y <= info.offset.y + info.size.height
+        }
+      return hit?.index
+    }
+
+    LaunchedEffect(isDragSelecting, autoScrollSpeed) {
+      if (isDragSelecting && autoScrollSpeed != 0f) {
+        while (isDragSelecting && autoScrollSpeed != 0f) {
+          gridState.scrollBy(autoScrollSpeed)
+          findGridIndexAt(dragFingerPos)?.let { applyRangeSelection(it) }
+          delay(16L)
+        }
+      }
+    }
+
+    val dragModifier =
+      if (onSetSelection != null) {
+        Modifier.pointerInput(Unit) {
+          detectDragGesturesAfterLongPress(
+            onDragStart = { startOffset ->
+              val startIdx = findGridIndexAt(startOffset) ?: return@detectDragGesturesAfterLongPress
+              val list = currentItems
+              if (startIdx !in list.indices) return@detectDragGesturesAfterLongPress
+              val startId = list[startIdx].id
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              isDragSelecting = true
+              dragBaseSelection = currentSelectedIds
+              dragAnchorIndex = startIdx
+              dragLastIndex = startIdx
+              dragIsAdding = startId !in currentSelectedIds
+              dragFingerPos = startOffset
+              autoScrollSpeed = 0f
+              applyRangeSelection(startIdx)
+            },
+            onDrag = { change, dragAmount ->
+              if (!isDragSelecting) return@detectDragGesturesAfterLongPress
+              change.consume()
+              dragFingerPos += dragAmount
+              val viewportEnd = gridState.layoutInfo.viewportEndOffset.toFloat()
+              autoScrollSpeed =
+                when {
+                  dragFingerPos.y < autoScrollEdgePx -> -autoScrollStepPx
+                  dragFingerPos.y > viewportEnd - autoScrollEdgePx -> autoScrollStepPx
+                  else -> 0f
+                }
+              findGridIndexAt(dragFingerPos)?.let { applyRangeSelection(it) }
+            },
+            onDragEnd = {
+              isDragSelecting = false
+              autoScrollSpeed = 0f
+              dragAnchorIndex = -1
+              dragLastIndex = -1
+            },
+            onDragCancel = {
+              isDragSelecting = false
+              autoScrollSpeed = 0f
+              dragAnchorIndex = -1
+              dragLastIndex = -1
+            },
+          )
+        }
+      } else {
+        Modifier
+      }
+
     LazyVerticalGrid(
+      state = gridState,
       columns = GridCells.Adaptive(minSize = 108.dp),
-      modifier = modifier,
+      modifier = modifier.then(dragModifier),
       contentPadding = contentPadding,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,7 +343,12 @@ fun VaultMediaGrid(
               )
               .combinedClickable(
                 onClick = { if (selectionMode) onItemLongClick(item) else onItemClick(item) },
-                onLongClick = { onItemLongClick(item) },
+                onLongClick =
+                  if (onSetSelection == null) {
+                    { onItemLongClick(item) }
+                  } else {
+                    null
+                  },
               )
               .testTag("media_tile_${item.id}")
         ) {
@@ -327,8 +457,79 @@ fun VaultMediaGrid(
       }
     }
   } else {
+    val listState = rememberLazyListState()
+
+    fun findListIndexAt(pos: Offset): Int? {
+      val hit =
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+          pos.y >= info.offset && pos.y <= info.offset + info.size
+        }
+      return hit?.index
+    }
+
+    LaunchedEffect(isDragSelecting, autoScrollSpeed) {
+      if (isDragSelecting && autoScrollSpeed != 0f) {
+        while (isDragSelecting && autoScrollSpeed != 0f) {
+          listState.scrollBy(autoScrollSpeed)
+          findListIndexAt(dragFingerPos)?.let { applyRangeSelection(it) }
+          delay(16L)
+        }
+      }
+    }
+
+    val dragModifier =
+      if (onSetSelection != null) {
+        Modifier.pointerInput(Unit) {
+          detectDragGesturesAfterLongPress(
+            onDragStart = { startOffset ->
+              val startIdx = findListIndexAt(startOffset) ?: return@detectDragGesturesAfterLongPress
+              val list = currentItems
+              if (startIdx !in list.indices) return@detectDragGesturesAfterLongPress
+              val startId = list[startIdx].id
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              isDragSelecting = true
+              dragBaseSelection = currentSelectedIds
+              dragAnchorIndex = startIdx
+              dragLastIndex = startIdx
+              dragIsAdding = startId !in currentSelectedIds
+              dragFingerPos = startOffset
+              autoScrollSpeed = 0f
+              applyRangeSelection(startIdx)
+            },
+            onDrag = { change, dragAmount ->
+              if (!isDragSelecting) return@detectDragGesturesAfterLongPress
+              change.consume()
+              dragFingerPos += dragAmount
+              val viewportEnd = listState.layoutInfo.viewportEndOffset.toFloat()
+              autoScrollSpeed =
+                when {
+                  dragFingerPos.y < autoScrollEdgePx -> -autoScrollStepPx
+                  dragFingerPos.y > viewportEnd - autoScrollEdgePx -> autoScrollStepPx
+                  else -> 0f
+                }
+              findListIndexAt(dragFingerPos)?.let { applyRangeSelection(it) }
+            },
+            onDragEnd = {
+              isDragSelecting = false
+              autoScrollSpeed = 0f
+              dragAnchorIndex = -1
+              dragLastIndex = -1
+            },
+            onDragCancel = {
+              isDragSelecting = false
+              autoScrollSpeed = 0f
+              dragAnchorIndex = -1
+              dragLastIndex = -1
+            },
+          )
+        }
+      } else {
+        Modifier
+      }
+
     LazyColumn(
-      modifier = modifier,
+      state = listState,
+      modifier = modifier.then(dragModifier),
       contentPadding = contentPadding,
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -346,7 +547,12 @@ fun VaultMediaGrid(
             Modifier.fillMaxWidth()
               .combinedClickable(
                 onClick = { if (selectionMode) onItemLongClick(item) else onItemClick(item) },
-                onLongClick = { onItemLongClick(item) },
+                onLongClick =
+                  if (onSetSelection == null) {
+                    { onItemLongClick(item) }
+                  } else {
+                    null
+                  },
               )
               .testTag("media_row_${item.id}"),
         ) {

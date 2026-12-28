@@ -564,6 +564,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setMediaSelection(ids: Set<Long>) {
+    _uiState.update { it.copy(selectedMediaIds = ids) }
+  }
+
   fun clearSelection() {
     _uiState.update { it.copy(selectedMediaIds = emptySet()) }
   }

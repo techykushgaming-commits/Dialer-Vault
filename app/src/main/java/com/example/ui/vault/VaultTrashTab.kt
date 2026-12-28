@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +57,7 @@ fun VaultTrashTab(
   loadThumbnail: suspend (VaultMediaEntity) -> Bitmap?,
   onOpenMedia: (VaultMediaEntity) -> Unit,
   onToggleSelection: (Long) -> Unit,
+  onSetSelection: (Set<Long>) -> Unit,
   onClearSelection: () -> Unit,
   onRestoreIds: (List<Long>) -> Unit,
   onRestoreAll: () -> Unit,
@@ -84,6 +86,23 @@ fun VaultTrashTab(
           color = TextPrimary,
           modifier = Modifier.weight(1f),
         )
+        val allSelected = trashedMedia.isNotEmpty() && trashedMedia.all { it.id in selectedIds }
+        IconButton(
+          onClick = {
+            if (allSelected) {
+              onClearSelection()
+            } else {
+              onSetSelection(trashedMedia.map { it.id }.toSet())
+            }
+          },
+          modifier = Modifier.testTag("trash_select_all_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.SelectAll,
+            contentDescription = if (allSelected) "Deselect all" else "Select all",
+            tint = if (allSelected) TealAccent else TextSecondary,
+          )
+        }
         IconButton(onClick = { onRestoreIds(selectedIds.toList()) }) {
           Icon(
             imageVector = Icons.Outlined.RestoreFromTrash,
@@ -168,6 +187,7 @@ fun VaultTrashTab(
         loadThumbnail = loadThumbnail,
         onItemClick = onOpenMedia,
         onItemLongClick = { onToggleSelection(it.id) },
+        onSetSelection = onSetSelection,
         showItemBadges = showItemBadges,
         contentPadding = PaddingValues(bottom = 28.dp),
         modifier = Modifier.weight(1f).fillMaxWidth(),
